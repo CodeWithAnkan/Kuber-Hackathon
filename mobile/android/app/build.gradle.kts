@@ -48,7 +48,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.kuberai.mobile.dev"
+        applicationId = "com.kuberai.mobile.dev.hackathon"
         manifestPlaceholders["familyInviteHost"] = familyHost.ifEmpty { "family.invalid" }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
