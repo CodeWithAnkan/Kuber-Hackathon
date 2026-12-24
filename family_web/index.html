@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Kuber Family</title>
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: dark; font: 14px system-ui, sans-serif; color: #f9fafb; background: #0b0c0e }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+    background: radial-gradient(circle at 10% 8%,#ffffff0e,transparent 35%),radial-gradient(circle at 95% 80%,#ffffff08,transparent 40%),linear-gradient(#0b0c0e,#121315) }
+  header,main,footer { width: min(100%,448px); margin: 0 auto; padding: 20px }
+  header, a, .icon { display:flex; align-items:center; justify-content:center; gap:8px }
+  header { justify-content: space-between }
+  header span { padding: 4px 10px; border: 1px solid #ffffff1a; border-radius: 30px; font: 500 11px system-ui; background: #ffffff0f; color: #cbd0da }
+  main { flex:1; display:grid; align-content:center; text-align:center; gap:20px; overflow-wrap:anywhere }
+  section { padding:24px; border-radius:16px; background:linear-gradient(135deg,#ffffff17,#ffffff08);
+    border:1px solid; border-color:#ffffff2e #ffffff0f #ffffff0f #ffffff1f; box-shadow:0 16px 40px #0008 }
+  .icon { margin:0 auto 16px; width:64px; height:64px; border-radius:16px; background:#ffffff1a; border:1px solid #ffffff26; box-shadow:0 0 24px #ffffff24 }
+  h1 { margin:4px 0 8px; font-size:24px; letter-spacing:-.48px }
+  p { color:#abb1bc; margin:0 auto; max-width:270px; line-height:1.62 }
+  #inviter, #instructions { font-size:12px; max-width:100% }
+  #instructions { padding:0 12px }
+  strong { color:#fff }
+  a { margin-top:12px; padding:14px 18px; font-size:15px; border-radius:12px; text-decoration:none; color:#fff; font-weight:500; border:1px solid #ffffff26; background:#ffffff0f; transition:transform .2s }
+  #download { margin-top:24px; color:#121315; background:white; font-weight:600; box-shadow:0 0 24px #ffffff38 }
+  a:active { transform:scale(.98) }
+  [hidden] { display:none }
+  footer { text-align:center; color:#8892a4; font-size:11px; padding:24px }
+</style>
+<header>
+  <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Kuber" width="84" height="27" viewBox="24 12 662 214"><g transform="translate(120 120) scale(0.37117903930131) translate(-636 -609)"><path fill="#F5F1E7" d="M407 400 Q407 380 427 380 H503 Q523 380 523 400 V661 C578 614 648 597 687 541 H563 Q555 541 560 532 L583 495 Q590 485 601 485 H708 C706 464 696 447 678 447 H611 Q604 447 609 441 L640 399 Q647 388 661 388 H857 Q869 388 862 399 L840 436 Q833 447 820 447 H769 Q776 466 776 485 H823 Q835 485 827 497 L807 531 Q801 541 789 541 H767 C746 601 704 624 641 649 C550 685 506 740 457 833 Q455 838 449 838 H427 Q407 838 407 818 Z"/><path fill="#F5F1E7" d="M563 705 C604 676 640 660 675 663 C722 666 750 690 777 731 C804 772 833 807 862 831 Q869 838 858 838 H777 C718 838 680 816 643 775 C612 740 589 718 563 705 Z"/></g><text x="230" y="184" font-family="system-ui,sans-serif" font-size="190" font-weight="600" fill="#F5F1E7">uber</text></svg>
+  <span>Android</span>
+</header>
+<main>
+  <section>
+    <div class="icon"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M2 19v-2c0-5 14-5 14 0v2H2ZM15 5a3 3 0 0 1 0 6m2 3q5 0 5 4v1h-4"/></svg></div>
+    <p id="inviter">You’re invited to join</p>
+    <h1 id="title">Kuber Family</h1>
+    <p id="description">Track shared expenses, household bills, and monthly totals together on Kuber.</p>
+    <a id="download" href="https://github.com/CodeWithAnkan/Kuber/releases/latest" rel="noreferrer">
+      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/></svg>
+      Download Kuber
+    </a>
+    <a id="open" hidden>
+      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 5H4v15h15v-7M10 14 20 4m-7 0h7v7"/></svg>
+      Open in Kuber
+    </a>
+  </section>
+  <p id="instructions">After installing Kuber, return to this page and tap <strong>Open in Kuber</strong>, or tap your original invitation link again.</p>
+</main>
+<footer>Kuber · Personal &amp; Family Expense Tracker</footer>
+<script>
+  const open = document.getElementById('open');
+  const instructions = document.getElementById('instructions');
+  const invite = /^\/join\/[a-f0-9]{32}\/?$/.test(location.pathname);
+  // The packaged site provides the same public configuration as the mobile app.
+  const previewUrl = '';
+  const publishableKey = '';
+  if (invite && previewUrl && publishableKey) {
+    fetch(previewUrl, {
+      method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', apikey: publishableKey },
+      body: JSON.stringify({ invite_token: location.pathname.split('/')[2] })
+    }).then(response => response.ok ? response.json() : null).then(preview => {
+      if (preview && preview.name && preview.inviter) {
+        document.getElementById('inviter').textContent = preview.inviter + ' invited you to join';
+        document.getElementById('title').textContent = preview.name;
+      }
+    }).catch(() => { /* The app can still check the invitation when opened. */ });
+  }
+  const callback = location.pathname === '/auth/callback' &&
+    /^[A-Za-z0-9._~-]{1,512}$/.test(new URLSearchParams(location.search).get('code') || '');
+  if (invite || callback) {
+    // A tap on this control lets Chrome dispatch even from the same origin.
+    const query = callback ? '?code=' + encodeURIComponent(new URLSearchParams(location.search).get('code')) : '';
+    open.href = 'intent://' + location.host + location.pathname + query +
+      '#Intent;scheme=https;package=com.kuberai.mobile.dev;end';
+    open.hidden = false;
+  }
+  if (!invite) document.getElementById('inviter').hidden = true;
+  if (callback) {
+    document.getElementById('description').hidden = true;
+    document.getElementById('title').textContent = 'Continue in Kuber';
+    instructions.textContent = 'Open Kuber to finish signing in.';
+    document.getElementById('download').hidden = true;
+  } else if (!invite) {
+    instructions.textContent = 'Open the invitation link you received to join a family.';
+  }
+</script>
+</html>

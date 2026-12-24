@@ -1,0 +1,6 @@
+{
+  "FAMILY_SUPABASE_URL": "https://YOUR-PROJECT.supabase.co",
+  "FAMILY_SUPABASE_KEY": "sb_publishable_REPLACE_ME",
+  "FAMILY_INVITE_HOST": "family.example.org",
+  "FAMILY_GOOGLE_WEB_CLIENT_ID": "YOUR-WEB-CLIENT-ID.apps.googleusercontent.com"
+}
