@@ -1,16 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-  unlinkSync,
-  rmdirSync,
-} from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { savingsRun, historyWriter } from "./savings-smoke.js";
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { savingsRun, writeReport } from "./savings-smoke.js";
 import { dateInIndia } from "../src/tools.js";
 
 const month = new Date(
@@ -43,7 +37,7 @@ const tool = (name: string, params: object = {}) =>
     usage: { prompt_tokens: 56, completion_tokens: 7, extra: "excluded" },
   });
 
-test("synthetic history retains the visible tool loop and omits private fields", async (t) => {
+test("local report saves the latest synthetic exchange with private fields excluded", async (t) => {
   const secret = randomUUID();
   const cuts = [{ category: "shopping", proposedReductionPaise: 400000 }];
   const replies = [
@@ -64,7 +58,15 @@ test("synthetic history retains the visible tool loop and omits private fields",
   ];
   const run = await savingsRun(
     secret,
-    async () => replies.shift()!,
+    async (_url, init) => {
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.reasoning_effort, "none");
+      if (replies.length === 1) {
+        const result = JSON.parse(payload.messages.at(-1).content);
+        assert.equal(result.shortfallPaise, 600000);
+      }
+      return replies.shift()!;
+    },
     (input) => {
       assert.deepEqual(input, cuts);
       return {
@@ -80,36 +82,36 @@ test("synthetic history retains the visible tool loop and omits private fields",
   );
   assert.equal(run.outcome, "answered");
   assert.equal(run.calls.length, 3);
-  for (const call of run.calls) {
-    assert.match(JSON.stringify(call.request), /"reasoning_effort":"none"/);
-  }
-  assert.equal(
-    run.calls[2]?.response?.assistantMessage.content,
-    "₹6,000 short",
-  );
   assert.equal(run.calls[0]?.usage?.prompt_tokens, 56);
-  assert.match(JSON.stringify(run.calls[2]?.request), /shortfallPaise/);
-  const dir = mkdtempSync(join(tmpdir(), "kuber-smoke-"));
-  const file = join(dir, "history.json");
+  assert.equal(run.calls[0]?.request?.model, "sarvam-105b");
+  assert.equal(run.calls[2]?.request?.priorExchanges, 2);
+  assert.deepEqual(run.calls[1]?.reply, {
+    finishReason: "tool_calls",
+    name: "propose_savings",
+    arguments: { month, targetPaise: 1000000, cuts },
+  });
+  assert.deepEqual(run.calls[2]?.reply, {
+    finishReason: "stop",
+    text: "\u20b96,000 short",
+  });
+  const directory = mkdtempSync(join(tmpdir(), "kuber-report-"));
+  const file = join(directory, "live-test-report.json");
   t.after(() => {
     unlinkSync(file);
-    rmdirSync(dir);
+    rmdirSync(directory);
   });
-  writeFileSync(file, JSON.stringify({ format: 1, runs: ["old"] }));
-  const append = historyWriter(file);
-  append(run);
-  assert.throws(() => append(run));
+  writeReport({ ...run, outcome: "old-run" }, file);
+  assert.equal(writeReport(run, file), file);
   const stored = readFileSync(file, "utf8");
-  assert.equal(JSON.parse(stored).runs[0], "old");
-  assert.equal(JSON.parse(stored).runs.length, 2);
+  assert.deepEqual(JSON.parse(stored), JSON.parse(JSON.stringify(run)));
   assert.ok(!stored.includes(secret));
   assert.doesNotMatch(
     stored,
-    /excluded|reasoning_content|api-subscription-key|Bearer |accessToken/,
+    /old-run|messages|excluded|reasoning_content|api-subscription-key|Bearer |accessToken/,
   );
 });
 
-test("synthetic recorder stops at provider failure without retaining error body or retrying", async () => {
+test("synthetic probe stops at provider failure without retaining error body or retrying", async () => {
   const run = await savingsRun(randomUUID(), async () =>
     Response.json({ message: "excluded" }, { status: 429 }),
   );

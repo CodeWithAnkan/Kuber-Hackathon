@@ -1,6 +1,8 @@
 // Explicitly invoked synthetic smoke only. Never register this in the server.
 import { spawnSync } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import request from "supertest";
 import { z } from "zod";
@@ -62,15 +64,31 @@ const usage = z.object({
   completion_tokens: z.int().nonnegative(),
   total_tokens: z.int().nonnegative().optional(),
 });
+const requestSettings = z.object({
+  model: z.literal("sarvam-105b"),
+  reasoning_effort: z.enum(["none", "low", "medium", "high"]),
+  tool_choice: z.enum(["auto", "none"]),
+  parallel_tool_calls: z.boolean(),
+  temperature: z.number(),
+  max_tokens: z.int().positive(),
+  stream: z.literal(false),
+});
+
 type Exchange = {
-  request?: unknown;
+  request?: z.infer<typeof requestSettings> & { priorExchanges: number };
+  reply?:
+    | { finishReason: "stop"; text: string }
+    | {
+        finishReason: "tool_calls";
+        name: string;
+        arguments: ReturnType<typeof validateArgs>;
+      };
+  toolResult?: unknown;
   providerStatus?: number;
   gatewayStatus?: number;
   errorCode?: string;
-  response?: Reply;
   usage?: z.infer<typeof usage>;
   providerSummary?: unknown;
-  toolResult?: unknown;
 };
 
 // Inspect only bytes consumed by the gateway. Never keep rejected content,
@@ -153,34 +171,15 @@ export async function savingsRun(
     period: { start: month + "-01", endExclusive, asOf: today },
   };
   const calls: Exchange[] = [];
-  let definitions: unknown;
   const app = createApp(
     { ...config, apiKey, daily: { chat: 4, transcribe: 0, speak: 0 } },
     {
       send: async (url, init) => {
         if (url !== endpoint || typeof init?.body !== "string") throw Error();
         const call = calls.at(-1)!;
-        const {
-          tools,
-          model,
-          messages,
-          tool_choice,
-          parallel_tool_calls,
-          stream,
-          temperature,
-          reasoning_effort,
-          max_tokens,
-        } = JSON.parse(init.body);
-        definitions ??= tools;
         call.request = {
-          model,
-          messages,
-          tool_choice,
-          parallel_tool_calls,
-          stream,
-          temperature,
-          reasoning_effort,
-          max_tokens,
+          ...requestSettings.parse(JSON.parse(init.body)),
+          priorExchanges: calls.length - 1,
         };
         const response = await send(url, init);
         call.providerStatus = response.status;
@@ -208,7 +207,7 @@ export async function savingsRun(
       outcome = "gateway_error";
       break;
     }
-    const { assistantMessage, finishReason }: Reply = res.body;
+    const { assistantMessage }: Reply = res.body;
     const visible = JSON.stringify(assistantMessage);
     if (
       [apiKey, code, token.slice(7)].some((secret) =>
@@ -221,9 +220,12 @@ export async function savingsRun(
       outcome = "response_withheld";
       break;
     }
-    call.response = { assistantMessage, finishReason };
+
     const tool = assistantMessage.tool_calls?.[0];
     if (!tool) {
+      if (assistantMessage.content) {
+        call.reply = { finishReason: "stop", text: assistantMessage.content };
+      }
       outcome = projection ? "answered" : "missing_projection";
       break;
     }
@@ -232,11 +234,12 @@ export async function savingsRun(
       outcome = "unexpected_period";
       break;
     }
+    let toolResult;
     if (tool.function.name === "get_category_breakdown") {
       breakdown = true;
-      call.toolResult = { ...aggregate, spentPaise: baselinePaise, categories };
+      toolResult = { ...aggregate, spentPaise: baselinePaise, categories };
     } else if (tool.function.name === "get_month_summary") {
-      call.toolResult = {
+      toolResult = {
         ...aggregate,
         spentPaise: baselinePaise,
         budgetPaise: null,
@@ -254,56 +257,57 @@ export async function savingsRun(
         outcome = "projection_rejected";
         break;
       }
-      call.toolResult = { ...aggregate, ...projection };
+      toolResult = { ...aggregate, ...projection };
     } else {
       outcome = "unexpected_tool_or_target";
       break;
     }
+    call.reply = {
+      finishReason: "tool_calls",
+      name: tool.function.name,
+      arguments: validateArgs(
+        tool.function.name,
+        tool.function.arguments,
+        today,
+      ),
+    };
+    call.toolResult = toolResult;
     messages.push(assistantMessage, {
       role: "tool",
       tool_call_id: tool.id,
-      content: JSON.stringify(call.toolResult),
+      content: JSON.stringify(toolResult),
     });
   }
-  return {
-    startedAt,
-    scenario: "Synthetic monthly spending reduction",
-    endpoint,
-    outcome,
-    question,
-    projection,
-    calls,
-    tools: definitions,
-  };
+  return { startedAt, endpoint, question, outcome, calls };
 }
 
-export function historyWriter(file: string) {
-  const original = readFileSync(file, "utf8");
-  const history = JSON.parse(original);
-  if (history.format !== 1 || !Array.isArray(history.runs))
-    throw Error("Invalid history");
-  return (run: Awaited<ReturnType<typeof savingsRun>>) => {
-    if (readFileSync(file, "utf8") !== original) throw Error("History changed");
-    history.runs.push(run);
-    const tmp = file + "." + process.pid + ".tmp";
-    writeFileSync(tmp, JSON.stringify(history, null, 2) + "\n", { flag: "wx" });
-    renameSync(tmp, file);
-  };
+export function writeReport(
+  run: Awaited<ReturnType<typeof savingsRun>>,
+  path = resolve("build/live-test-report.json"),
+) {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = path + "." + randomUUID() + ".tmp";
+  try {
+    writeFileSync(temporary, JSON.stringify(run, null, 2) + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  return path;
 }
 
 async function main() {
   const key = process.env.SARVAM_API_KEY;
   if (process.argv[2] !== "--live-synthetic" || !key || !/^[!-~]+$/.test(key))
     throw Error();
-  const append = historyWriter("../docs/hackathon/sarvam-test-history.json");
   // Fail before any paid call if the SDK or local calculator is unavailable.
   calculate([]);
   const run = await savingsRun(key, fetch);
-  append(run);
-  console.log(
-    run.outcome,
-    run.calls.map((c) => [c.providerStatus, c.gatewayStatus, c.errorCode]),
-  );
+  const reportPath = writeReport(run);
+  console.log(run.outcome, reportPath);
   if (run.outcome !== "answered") process.exitCode = 1;
 }
 if (
@@ -312,7 +316,7 @@ if (
 ) {
   main().catch(() => {
     console.error(
-      "Smoke test could not complete. Check the explicit flag, environment, Dart SDK and history file.",
+      "Smoke test could not complete. Check the explicit flag, environment, Dart SDK and report directory.",
     );
     process.exitCode = 1;
   });
