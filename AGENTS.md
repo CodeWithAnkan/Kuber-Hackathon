@@ -19,8 +19,8 @@
 - Do not proceed to the next daily milestone without my approval.
 
 ## Git and collaboration
-- Work only in the separate hackathon clone for `CodeWithAnkan/KuberAI-Hackathon` on `hackathon/ankan`. Never modify or push to the original Kuber repository. Inspect `git status --short`, branch, HEAD and existing AGENTS instructions before edits; compare with audited baseline `0b52ab2229bc2ddf6dbb0712a08fb7c3c7f279bb` and report relevant drift.
-- Preserve existing and teammate changes. Never reset, clean, force-push, switch branches, merge, commit, push, publish or deploy without Ankan's explicit approval. Do not expose secrets in diffs or commits.
+- Work only in the separate hackathon clone for `CodeWithAnkan/Kuber-Hackathon` on `feature/sarvam-ai-integration-ankan`. Never modify or push to the original Kuber repository. Inspect `git status --short`, branch, HEAD and existing AGENTS instructions before edits; compare with the migrated Day 1 commit `0d7ba0a` and report relevant drift.
+- Preserve existing and teammate changes. Never reset, clean, force-push, switch branches, merge, commit, push, publish or deploy without Ankan's explicit approval. Keep secrets, Codex sessions and private test outputs out of Git. Keep redacted diagnostics from approved probes in Git-ignored local output. Never recreate the removed raw Sarvam history.
 - Make small cohesive changes. Coordinate shared DTOs, endpoint contracts, configuration and dependencies with Ayush before breaking changes. Use fakes only for development/tests; never represent mocks as live integration.
 
 ## Ownership boundaries

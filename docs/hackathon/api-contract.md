@@ -1,6 +1,6 @@
 # Day 1 handoff for Ayush
 
-Pull `hackathon/ankan` into your hackathon branch to review the gateway, shared Flutter interfaces and all eight finance tools. [Day 1 checklist](day-1.md) and [synthetic Sarvam evidence](sarvam-test-history.json) describe what passed and which flows still need verification.
+Review `feature/sarvam-ai-integration-ankan` in [Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon) for the gateway, shared Flutter interfaces and all eight tool definitions. The [Day 1 checklist](day-1.md) records completed checks and pending integrations.
 
 Ask Ankan privately for the active development HTTPS URL and your own single-use access code. The temporary tunnel runs for up to two hours after launch and each session lasts 15 minutes. Keep live credentials out of the repository. The development gateway has TTS disabled until the Bulbul route is integrated and enabled.
 

@@ -2,14 +2,14 @@
 
 **Track:** Save More Money | **Team:** Ankan Chatterjee + teammate | **Prepared:** 23 December 2026 (IST)\
 **Target:** five development days, 25–29 December; submission buffer on 30 December\
-**Status:** read-only design and source audit, not implemented or tested\
-**Repository:** [https://github.com/CodeWithAnkan/Kuber](https://github.com/CodeWithAnkan/Kuber)\
-**Audited main revision:** `0b52ab2229bc2ddf6dbb0712a08fb7c3c7f279bb` (public GitHub API snapshot)\
+**Status:** [Day 1 implementation and test record](docs/hackathon/day-1.md)\
+**Repository:** [CodeWithAnkan/Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon)\
+**Original Kuber audit reference:** `0b52ab2229bc2ddf6dbb0712a08fb7c3c7f279bb` (public GitHub API snapshot)\
 **Baseline:** Android Flutter app, `kuberai_mobile`, version `0.4.2+12`, Apache-2.0.
 
 ## 0. Instructions to Codex
 
-This document is the implementation brief, not authorization to restructure or publish the repository. Work on an agreed feature branch; inspect local AGENTS.md, git status, actual HEAD and existing uncommitted changes first. Compare current files with the audited revision. Do not overwrite existing user changes. If a newer implementation conflicts with this plan, preserve it and adapt the integration; report the difference. Do not push or publish releases without Ankan's approval.
+This document is the implementation brief, not authorization to restructure or publish the repository. Work on an agreed feature branch; inspect local AGENTS.md, git status, actual HEAD and existing uncommitted changes first. Use `CodeWithAnkan/Kuber-Hackathon` with initial commit `5dd03d0` and migrated Day 1 commit `0d7ba0a` for local comparisons. Do not overwrite existing user changes. If a newer implementation conflicts with this plan, preserve it and adapt the integration; report the difference. Do not push or publish releases without Ankan's approval.
 
 Implement incrementally, with tests alongside each feature. Start with the eligibility and credentials gates below. Keep the app's personal finance workflows usable with the AI feature entirely disabled, no network, no sign-in and no AI proxy configured. No migration to MongoDB or cloud financial storage; retain existing Family functionality unchanged. No model-generated SQL. No autonomous writes or financial transfers. Avoid unrelated redesigns, dependency upgrades, version bumps or signing changes.
 
@@ -17,7 +17,7 @@ Implement incrementally, with tests alongside each feature. Start with the eligi
 
 Official event [site](https://www.sarvam.ai/year-end-hackathon) and [registration listing](https://luma.com/b6qvpfh5) describe an online sprint from Dec 25 to Dec 30 with submission closure Dec 30, solo/team up to four, one main track per submission. Both members fit the team-size rule. A project must integrate at least one Sarvam product; the public leaderboard uses public source repositories and commit days to verify actual use. The event page weights the leaderboard at 10% and judging at 90%. Final instructions will arrive via Discord; the progress form is not the final submission.
 
-**Critical unresolved eligibility:** the repository was created Dec 15, before kickoff. The publicly retrieved event rules do not explicitly permit or prohibit extensions to an existing app. The FAQ's interactive answers and numerical scoring configuration were not exposed in retrieved text. Consequently, 30 product points (10 per product, max three, as stated by Ankan) is a target, not independently guaranteed; confirm all three distinct model integrations, existing-code eligibility, expected branch, team registration mapping and scoring caps with organizers before coding or submitting. Do not pretend Kuber was created during the sprint.
+**Critical unresolved eligibility:** the original Kuber repository was created Dec 15, before kickoff. The publicly retrieved event rules do not explicitly permit or prohibit extensions to an existing app. The FAQ's interactive answers and numerical scoring configuration were not exposed in retrieved text. Consequently, 30 product points (10 per product, max three, as stated by Ankan) is a target, not independently guaranteed; confirm all three distinct model integrations, existing-code eligibility, expected branch, team registration mapping and scoring caps with organizers before coding or submitting. Do not pretend Kuber was created during the sprint.
 
 Suggested Discord question:
 
@@ -221,6 +221,7 @@ POST `/v2/chat/completions`, JSON:
   "tool_choice": "auto",
   "parallel_tool_calls": false,
   "temperature": 0.2,
+  "reasoning_effort": "none",
   "max_tokens": 700,
   "stream": false
 }
@@ -232,7 +233,7 @@ Parse `choices[0].message.content` (nullable), `finish_reason`, `message.tool_ca
 {"role":"tool","tool_call_id":"call_123","content":"{\"ok\":true,\"month\":\"2026-12\",\"spentPaise\":3240000}"}
 ```
 
-The second request includes history and tools, MAX 3 tool rounds per user turn, MAX 5 calls total, duplicate signature detection; final no-tool request if needed. No retry loop after tool exhaustion. Function calling V2 and tool_choice verified from docs, no live credentials tested. API reference: [https://docs.sarvam.ai/api-reference/chat/chat-completions-v2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2) ; guide: [https://docs.sarvam.ai/api/token-factory/chat-completions](https://docs.sarvam.ai/api/token-factory/chat-completions) .
+The second request includes history and tools, MAX 3 tool rounds per user turn, MAX 5 calls total, duplicate signature detection; final no-tool request if needed. No retry loop after tool exhaustion. The [Day 1 record](docs/hackathon/day-1.md) covers the verified V2 savings exchange with `reasoning_effort` set to `"none"`. API reference: [https://docs.sarvam.ai/api-reference/chat/chat-completions-v2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2) ; guide: [https://docs.sarvam.ai/api/token-factory/chat-completions](https://docs.sarvam.ai/api/token-factory/chat-completions) .
 
 ### 6.2 Saaras v4
 
@@ -367,7 +368,7 @@ Keep five original bottom-nav destinations; AI opens dedicated route from Person
 
 ## 11. Implementation sequence and branch ownership
 
-Kickoff after organizer eligibility decision. Suggested branches `hackathon/sarvam-core` (A) and `hackathon/voice-ui` (B), integration branch `hackathon/kuber-ai` only if scanner recognizes branch; otherwise merge approved tested changes to default branch during sprint. Agree on a baseline tag/commit and preserve genuine history. No synthetic commit streak or claiming preexisting code as new. Use PRs with small vertical slices; both members review; B owns main.dart and package files to prevent conflicts. Document contract changes first. A = Ankan (suggested), B = teammate; swap by expertise.
+Kickoff after organizer eligibility decision. Ankan works on `feature/sarvam-ai-integration-ankan`. Confirm Ayush's branch and the integration target with the team. No synthetic commit streak or claiming preexisting code as new. Use PRs with small vertical slices; both members review; B owns main.dart and package files to prevent conflicts. Document contract changes first. A = Ankan (suggested), B = teammate; swap by expertise.
 
 | Day (IST) | Member A: backend + finance | Member B: Flutter + voice | Shared exit criterion |
 | - | - | - | - |
@@ -519,4 +520,4 @@ Maintain concise daily notes with real screenshots/test results, product evidenc
 
 ## Codex kickoff prompt
 
-Read this plan, local AGENTS.md and current git status before editing. Compare current HEAD to the audited snapshot. First report verified paths, any source drift, prerequisites and proposed milestone changes. Then implement only the agreed first vertical slice on the assigned branch with tests; do not modify financial schema, existing Family logic, OCR, backups or releases. Use the agreed API contract, fixture-only testing, explicit data consent and a secure stateless proxy. Keep all money in integer paise, tools read-only except local draft creation, and require user confirmation before using the existing atomic ledger write path. At the end list changed files, tests actually run, limitations, and the next milestone. Never commit secrets, fabricate test results or publish without approval.
+Read this plan, local AGENTS.md and current git status before editing. Compare current HEAD to the migrated Day 1 commit `0d7ba0a`. First report verified paths, any source drift, prerequisites and proposed milestone changes. Then implement only the agreed first vertical slice on the assigned branch with tests; do not modify financial schema, existing Family logic, OCR, backups or releases. Use the agreed API contract, fixture-only testing, explicit data consent and a secure stateless proxy. Keep all money in integer paise, tools read-only except local draft creation, and require user confirmation before using the existing atomic ledger write path. At the end list changed files, tests actually run, limitations, and the next milestone. Never commit secrets, fabricate test results or publish without approval.

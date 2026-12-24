@@ -1,6 +1,6 @@
 # Kuber × Sarvam AI — Ankan (Member A)
 **Owner:** Ankan Chatterjee · **Role:** Backend, AI contracts, local financial tools and security
-**Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** planned, not implemented
+**Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 progress](docs/hackathon/day-1.md)
 
 ## Revised ownership — takes precedence over master plan
 
@@ -12,11 +12,11 @@ Build the shared secure service, 105B and Saaras integrations, and typed device-
 ## Shared working agreement (read before coding)
 
 - Master source: [KUBER_SARVAM_IMPLEMENTATION_PLAN](https://chatgpt.com/space/page_461b25566ba48191bfbef6c631522fe9). This is a role-specific execution brief, not a replacement for the master technical design.
-- Audited baseline: `0b52ab2229bc2ddf6dbb0712a08fb7c3c7f279bb`; Kuber Flutter Android `0.4.2+12`. Confirm actual HEAD, AGENTS.md and working tree before changes. Report drift; preserve existing changes.
-- Work only in the separate hackathon repository after Ankan creates it. Do not push to, change or publish the original Kuber repository. Proposed sprint 25–29 December 2026 IST; 30 December submission buffer.
+- Independent repository baseline `5dd03d0`, migrated Day 1 commit `0d7ba0a`. Kuber Flutter Android `0.4.2+12`. Confirm actual HEAD, AGENTS.md and working tree before changes. Report drift; preserve existing changes.
+- Work only in the independent repository `CodeWithAnkan/Kuber-Hackathon`. Do not push to, change or publish the original Kuber repository. Proposed sprint 25–29 December 2026 IST; 30 December submission buffer.
 - Confirm organizer acceptance of the existing-project approach, branch scanning, product scoring and deadline; verify API credentials, allowed budget, retention terms and language/persona support before claiming readiness. Report blockers instead of inventing answers. Paid calls only with team approval; live tests use synthetic data.
 - Use the root injected Personal Ledger, existing Carbon & Ice theme, schema v8, integer paise and existing atomic save path. No new finance DB, Family reads/shares, automatic ledger writes, model-generated SQL, unrelated redesigns, backup changes or signing/release changes.
-- Branches: Ankan `hackathon/sarvam-core`; Ayush `hackathon/voice-ui`; suggested integration branch `hackathon/kuber-ai` (subject to event scanner confirmation). Use small PRs; review each other's changes. Coordinate shared contract changes before implementation.
+- Ankan works on `feature/sarvam-ai-integration-ankan`. Confirm Ayush's branch and the integration target with the team. Use small PRs and review each other's changes. Coordinate shared contract changes before implementation.
 - Day 1 handoff: Ankan publishes the agreed DTOs, transport/tool interface and synthetic examples, including fake-compatible method signatures. Ayush consumes these without re-defining DTOs or endpoint contracts; he implements the agreed speak endpoint. If real proxy is not ready, Ayush uses a fake implementation in tests/dev only, clearly marked. Never present mocks as live AI.
 - Ankan owns shared mobile network transport (including session/revoke and the speak client method), local tool dispatch, finance adapter, draft persistence, shared proxy infrastructure, Sarvam 105B and Saaras v4. Ayush owns the Bulbul v4 Flash upstream integration and TTS endpoint/tests. Ayush owns controller orchestration (tool loop), consent UI, preferences/credential storage, voice/UI and app navigation. This clarifies the overlapping “tool loop” item in the master timeline: Ankan supplies the validated primitives and bounds; Ayush calls them and controls state. Any changes in signatures or file ownership require joint agreement.
 - Ankan owns final edits to README.md/SECURITY.md; Ayush supplies UX/voice/test evidence. Ayush requests changes to contract rather than editing Ankan's files; Ankan requests changes to controller or dependency configuration rather than editing Ayush's files.
@@ -197,6 +197,7 @@ POST `/v2/chat/completions`, JSON:
   "tool_choice": "auto",
   "parallel_tool_calls": false,
   "temperature": 0.2,
+  "reasoning_effort": "none",
   "max_tokens": 700,
   "stream": false
 }
@@ -208,7 +209,7 @@ Parse `choices[0].message.content` (nullable), `finish_reason`, `message.tool_ca
 {"role":"tool","tool_call_id":"call_123","content":"{\"ok\":true,\"month\":\"2026-12\",\"spentPaise\":3240000}"}
 ```
 
-The second request includes history and tools, MAX 3 tool rounds per user turn, MAX 5 calls total, duplicate signature detection; final no-tool request if needed. No retry loop after tool exhaustion. Function calling V2 and tool_choice verified from docs, no live credentials tested. API reference: [https://docs.sarvam.ai/api-reference/chat/chat-completions-v2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2) ; guide: [https://docs.sarvam.ai/api/token-factory/chat-completions](https://docs.sarvam.ai/api/token-factory/chat-completions) .
+The second request includes history and tools, MAX 3 tool rounds per user turn, MAX 5 calls total, duplicate signature detection; final no-tool request if needed. No retry loop after tool exhaustion. The [Day 1 record](docs/hackathon/day-1.md) covers the verified V2 savings exchange with `reasoning_effort` set to `"none"`. API reference: [https://docs.sarvam.ai/api-reference/chat/chat-completions-v2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2) ; guide: [https://docs.sarvam.ai/api/token-factory/chat-completions](https://docs.sarvam.ai/api/token-factory/chat-completions) .
 
 ### 6.2 Saaras v4
 
@@ -362,7 +363,7 @@ flutter test
 
 ## Codex kickoff prompt — Ankan
 ```text
-Read this role plan, the master plan, local AGENTS.md and actual git status/HEAD. Work only on the agreed separate hackathon repository and hackathon/sarvam-core branch. First report source drift, eligibility/credential blockers, proposed DTO signatures and proxy contract. Implement only Day 1's bounded proxy/session/auth and shared typed contract slice, with in-memory synthetic tests. Do not change Ayush-owned Bulbul route/service/tests, UI, dependencies or controller; no schema changes, Family access, secrets or direct mobile-to-Sarvam calls. Use actual tests and list changed files, commands/results, unresolved checks and handoff for Ayush. Do not push, deploy or publish without approval.
+Read this role plan, the master plan, local AGENTS.md and actual git status/HEAD. Work only on the agreed separate hackathon repository and feature/sarvam-ai-integration-ankan branch. First report source drift, eligibility/credential blockers, proposed DTO signatures and proxy contract. Implement only Day 1's bounded proxy/session/auth and shared typed contract slice, with in-memory synthetic tests. Do not change Ayush-owned Bulbul route/service/tests, UI, dependencies or controller; no schema changes, Family access, secrets or direct mobile-to-Sarvam calls. Use actual tests and list changed files, commands/results, unresolved checks and handoff for Ayush. Do not push, deploy or publish without approval.
 ```
 
 ## Sources (accessed 23 Dec 2026)
