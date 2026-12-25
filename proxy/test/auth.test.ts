@@ -1,9 +1,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import request from "supertest";
 import { fixture } from "./fixture.js";
 import { createApp } from "../src/server.js";
 import { readConfig } from "../src/config.js";
+
+test("two single-use codes have independent sessions and revocation", async () => {
+  const first = fixture();
+  const second = fixture();
+  const hashes = [first, second].map(({ code }) =>
+    createHash("sha256").update(code).digest("hex"),
+  );
+  const app = createApp(
+    readConfig({
+      SARVAM_API_KEY: first.config.apiKey,
+      DEMO_ACCESS_CODE_HASHES: hashes.join(", "),
+      DAILY_CHAT_LIMIT: "0",
+      DAILY_STT_LIMIT: "0",
+      DAILY_TTS_LIMIT: "0",
+    }),
+  );
+  const a = await first.login(app);
+  await request(app)
+    .post("/api/v1/session")
+    .send({ accessCode: first.code })
+    .expect(403);
+  const b = await second.login(app);
+  assert.notEqual(a, b);
+  for (const [auth, status] of [
+    [a, 204],
+    [a, 401],
+    [b, 204],
+  ] as const)
+    await request(app)
+      .post("/api/v1/revoke")
+      .set("Authorization", auth)
+      .expect(status);
+});
 
 test("boot fails closed, health exposes only status", async () => {
   assert.throws(() => readConfig({}), /Invalid/);

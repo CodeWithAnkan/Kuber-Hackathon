@@ -2,9 +2,16 @@ final class AssistantConfig {
   const AssistantConfig._(this.origin);
   final Uri origin;
 
+  static const renderOrigin = 'https://kuber-assistant-gateway.onrender.com';
+
+  // Build settings contain public configuration only. The host supplies the
+  // user's runtime opt-in and redeems their code separately.
   static AssistantConfig? resolve({
-    bool enabled = false,
-    String url = const String.fromEnvironment('AI_PROXY_URL'),
+    bool enabled = const bool.fromEnvironment('KUBER_AI_ENABLED'),
+    String url = const String.fromEnvironment(
+      'AI_PROXY_URL',
+      defaultValue: renderOrigin,
+    ),
   }) {
     if (!enabled) return null;
     final uri = Uri.tryParse(url);

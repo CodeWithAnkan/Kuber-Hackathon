@@ -41,8 +41,27 @@ class _Fake implements AssistantTransport {
 }
 
 void main() {
+  test('Render is the default origin and build settings are overridable', () {
+    const configured = String.fromEnvironment(
+      'AI_PROXY_URL',
+      defaultValue: 'https://kuber-assistant-gateway.onrender.com',
+    );
+    const enabled = bool.fromEnvironment('KUBER_AI_ENABLED');
+    expect(
+      AssistantConfig.resolve()?.origin,
+      enabled ? Uri.parse(configured) : null,
+    );
+    expect(
+      AssistantConfig.resolve(enabled: true)?.origin,
+      Uri.parse(configured),
+    );
+    expect(AssistantConfig.resolve(enabled: false), isNull);
+  });
   test('off by default and requires a clean HTTPS origin', () {
-    expect(AssistantConfig.resolve(url: 'https://demo.invalid'), isNull);
+    expect(
+      AssistantConfig.resolve(enabled: false, url: 'https://demo.invalid'),
+      isNull,
+    );
     for (final url in [
       '',
       'http://localhost',
