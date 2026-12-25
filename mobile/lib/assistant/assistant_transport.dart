@@ -11,12 +11,74 @@ import 'assistant_tools.dart';
 /// One instance per controller. The credential provider is injected by the host.
 /// The controller persists the returned session and clears it on disable/revoke.
 abstract interface class AssistantTransport {
+  Future<String> demoCode();
   Future<AssistantSession> redeemSession(String accessCode);
   Future<void> revokeSession();
   Future<Transcript> transcribe(VoiceClip clip, String language);
   Future<AssistantReply> chat(ChatTurn request);
   Future<SpeechAudio> speak(String text, String language);
   void cancel();
+}
+
+/// Only an authenticated gateway's pre-provider rejection permits replay.
+/// Every other failure needs a new user action. Never renew to sign out.
+final class RenewingTransport implements AssistantTransport {
+  RenewingTransport(this.inner, this.current, this.renew, this.now);
+  final AssistantTransport inner;
+  @override
+  Future<String> demoCode() => inner.demoCode();
+  final AssistantSession? Function() current;
+  final Future<void> Function() renew;
+  final DateTime Function() now;
+  Future<void>? _pending;
+  int _generation = 0;
+
+  Future<T> _protected<T>(Future<T> Function() send) async {
+    final generation = _generation;
+    final initial = current();
+    if (initial != null &&
+        initial.expiresAt.isAfter(now().add(const Duration(seconds: 5)))) {
+      try {
+        return await send();
+      } on AssistantFailure catch (error) {
+        if (error.code != FailureCode.authRequired) rethrow;
+      }
+    }
+    void checkActive() {
+      if (generation != _generation)
+        throw const AssistantFailure(FailureCode.cancelled);
+    }
+
+    checkActive();
+    if (identical(initial, current())) {
+      await (_pending ??= renew().whenComplete(() {
+        if (generation == _generation) _pending = null;
+      }));
+    }
+    checkActive();
+    return send();
+  }
+
+  @override
+  Future<AssistantReply> chat(ChatTurn turn) =>
+      _protected(() => inner.chat(turn));
+  @override
+  Future<Transcript> transcribe(VoiceClip clip, String language) =>
+      _protected(() => inner.transcribe(clip, language));
+  @override
+  Future<SpeechAudio> speak(String text, String language) =>
+      _protected(() => inner.speak(text, language));
+  @override
+  Future<AssistantSession> redeemSession(String code) =>
+      inner.redeemSession(code);
+  @override
+  Future<void> revokeSession() => inner.revokeSession();
+  @override
+  void cancel() {
+    _generation++;
+    _pending = null;
+    inner.cancel();
+  }
 }
 
 /// Each call owns its client. The host supplies the active session in memory
@@ -42,10 +104,21 @@ final class HttpAssistantTransport implements AssistantTransport {
   }
 
   @override
+  Future<String> demoCode() async {
+    final data = await _request('demo-code');
+    final code = data['accessCode'];
+    if (data.length != 1 ||
+        code is! String ||
+        !RegExp(r'^KUBER-[A-Z0-9-]{4,24}$').hasMatch(code))
+      throw _bad;
+    return code;
+  }
+
+  @override
   Future<AssistantSession> redeemSession(String accessCode) async {
     if (accessCode.isEmpty || accessCode.length > 256) throw _invalid;
     final start = now().toUtc();
-    final data = await _post('session', body: {'accessCode': accessCode});
+    final data = await _request('session', body: {'accessCode': accessCode});
     if (data['expiresIn'] != 900) throw _bad;
     final token = _required(data['accessToken']);
     if (!RegExp(r'^[a-zA-Z0-9._~-]+$').hasMatch(token)) throw _bad;
@@ -54,14 +127,14 @@ final class HttpAssistantTransport implements AssistantTransport {
 
   @override
   Future<void> revokeSession() async {
-    await _post('revoke');
+    await _request('revoke');
   }
 
   @override
   Future<Transcript> transcribe(VoiceClip clip, String language) async {
     if (language != AssistantLanguage.detectSpeech) _checkLanguage(language);
     _checkWav(clip.wav, recording: true);
-    final data = await _post(
+    final data = await _request(
       'transcribe',
       clip: clip,
       body: {'language': language},
@@ -88,7 +161,7 @@ final class HttpAssistantTransport implements AssistantTransport {
     _checkLanguage(request.language);
     if (request.messages.isEmpty) throw _invalid;
     if (request.messages.length > maxMessages) throw _large;
-    final data = await _post('chat', body: request.toJson());
+    final data = await _request('chat', body: request.toJson());
     final id = _required(data['requestId']);
     final message = data['assistantMessage'];
     if (message is! Map<String, dynamic> || message['role'] != 'assistant')
@@ -129,14 +202,14 @@ final class HttpAssistantTransport implements AssistantTransport {
   Future<SpeechAudio> speak(String text, String language) async {
     _checkLanguage(language);
     if (text.trim().isEmpty || text.length > 1000) throw _invalid;
-    final data = await _post(
+    final data = await _request(
       'speak',
       body: {'text': text, 'language': language},
     );
     return SpeechAudio(_required(data['requestId']), data['wav'] as Uint8List);
   }
 
-  Future<Map<String, dynamic>> _post(
+  Future<Map<String, dynamic>> _request(
     String route, {
     Map<String, Object?>? body,
     VoiceClip? clip,
@@ -158,7 +231,7 @@ final class HttpAssistantTransport implements AssistantTransport {
             );
     } else {
       final json = http.AbortableRequest(
-        'POST',
+        route == 'demo-code' ? 'GET' : 'POST',
         url,
         abortTrigger: stop.future,
       );
@@ -170,7 +243,7 @@ final class HttpAssistantTransport implements AssistantTransport {
       request = json;
     }
     request.followRedirects = false;
-    if (route != 'session') {
+    if (route != 'session' && route != 'demo-code') {
       final auth = session();
       if (auth == null || !auth.expiresAt.isAfter(now()))
         throw const AssistantFailure(FailureCode.authRequired);
@@ -208,6 +281,26 @@ final class HttpAssistantTransport implements AssistantTransport {
   ) async {
     final r = await client.send(request);
     if (r.statusCode != (route == 'revoke' ? 204 : 200)) {
+      // Reject intermediary 401s. Only Kuber's auth middleware emits this
+      // envelope before the provider is called.
+      if (r.statusCode == 401) {
+        final id = r.headers['x-request-id'];
+        if (id == null ||
+            id.isEmpty ||
+            r.headers['content-type']?.split(';').first != 'application/json')
+          throw _bad;
+        final buffer = BytesBuilder();
+        await for (final part in r.stream) {
+          if (buffer.length + part.length > 2048) throw _bad;
+          buffer.add(part);
+        }
+        final data = jsonDecode(utf8.decode(buffer.takeBytes()));
+        final error = data is Map ? data['error'] : null;
+        if (error is! Map ||
+            error['code'] != 'AUTH_REQUIRED' ||
+            error['requestId'] != id)
+          throw _bad;
+      }
       final code = switch (r.statusCode) {
         400 => FailureCode.validation,
         401 => FailureCode.authRequired,
@@ -237,7 +330,11 @@ final class HttpAssistantTransport implements AssistantTransport {
         .trim()
         .toLowerCase();
     if (type != (audio ? 'audio/wav' : 'application/json')) throw _bad;
-    final limit = audio ? 6 * 1024 * 1024 : 128 * 1024;
+    final limit = route == 'demo-code'
+        ? 256
+        : audio
+        ? 6 * 1024 * 1024
+        : 128 * 1024;
     final buffer = BytesBuilder(copy: false);
     await for (final chunk in r.stream) {
       if (buffer.length + chunk.length > limit) throw _large;

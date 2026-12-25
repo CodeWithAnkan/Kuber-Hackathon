@@ -243,7 +243,8 @@ void main() {
     for (final e in {
       302: FailureCode.upstreamBadResponse,
       400: FailureCode.validation,
-      401: FailureCode.authRequired,
+      // An unstructured 401 cannot establish a safe pre-provider rejection.
+      401: FailureCode.upstreamBadResponse,
       402: FailureCode.quotaExhausted,
       403: FailureCode.forbidden,
       413: FailureCode.tooLarge,

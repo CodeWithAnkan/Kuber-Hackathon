@@ -4,22 +4,33 @@ Use Node 22.20 or newer. From this directory run `npm ci`, `npm run typecheck`, 
 
 ## Shared Render gateway
 
-Use `https://kuber-assistant-gateway.onrender.com` as the public origin. A root `.env` is unnecessary. Each developer supplies their own original code at session redemption. Use a fresh code for each session on a running instance. Keep the Sarvam key and comma-separated SHA-256 hashes in Render's server environment.
+Use `https://kuber-assistant-gateway.onrender.com` as the public origin. A root `.env` is unnecessary. After opt-in the app fetches one permanent public code from `GET /api/v1/demo-code`. Anyone can use this demo and exhaust its shared limits. A session is revocable, but revoking it cannot ban a user who has the public code. Never present the code as a security boundary.
 
 Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT_LIMIT` or `DAILY_TTS_LIMIT` blocks that operation before a provider request. A depleted gateway quota and an upstream 402 both produce `QUOTA_EXHAUSTED`. Check the deployed limits and provider usage before retrying. A chat exchange with one tool and a final answer needs two available chat requests.
 
 ## Local operation
 
 1. Supply server environment variables using a private process environment or secret manager. The example file lists names and illustrative request caps. The process reads its environment at startup.
-2. Generate each single-use code privately with at least 128 random bits. Use the SHA-256 hex digest of its exact UTF-8 text in the comma-separated `DEMO_ACCESS_CODE_HASHES` list. Share the original code only through an approved private channel. Supply the provider key only to the gateway.
+2. Set `PUBLIC_DEMO_CODE` once to a dedicated public value with prefix `KUBER-` followed by 4–24 uppercase ASCII letters, digits or hyphens. Keep it constant across releases, redeployments and restarts. Never repurpose an old private code, a hash, the provider key or another secret. The gateway checks SHA-256 against the configured public value. The old `DEMO_ACCESS_CODE_HASHES` list is ignored.
 3. Set each daily limit to 0 for a local run with billing disabled. A positive value authorizes that many provider attempts per UTC day on this instance. Set live limits only after budget approval. A request count cannot guarantee a credit ceiling.
 4. Run `npm run build` and `npm start`. The server binds to loopback on PORT (default 8080). Check `/healthz` locally. For mobile access, terminate HTTPS at a trusted reverse proxy on the same host. Cap request bodies and disable content, header and credential logging there. Express uses the socket peer for the redemption rate limit. A local reverse proxy shares this limit across clients, so enforce client IP limits at the edge too.
 
 ## Demo constraints
 
-Use one process. Restarting rotates the session key and resets revocations, redemption state and counters. Before restarting, replace code hashes and reconcile remaining quotas. The server keeps rate counters and opaque turn deadlines in memory. The device owns finance calculations and persistence. Treat any provider timeout as potentially billed.
+Run one process. Short windows, concurrent calls and turn deadlines are in memory. Rate limits are 30 code reads per minute per peer and five session attempts per ten minutes per peer. All devices share the existing 10 chat and six requests per speech operation per minute, with two simultaneous operations. The application does not trust caller-supplied forwarding headers. A reverse proxy can cause multiple devices to share a peer limit.
 
-See [API contract](../docs/hackathon/api-contract.md) for the in-progress speak integration and the mobile handoff. The HTTPS host and live model checks require separate approval.
+### Durable daily quotas on Render
+
+The free Render gateway automatically deploys from main. Coordinate approval before merging or changing settings. Configure these values before the new build goes live.
+
+1. Use a dedicated free Upstash Redis database with eviction disabled. Preserve that database across releases. Keep `UPSTASH_REDIS_REST_URL` (the HTTPS origin ending in `.upstash.io`) and its write-capable `UPSTASH_REDIS_REST_TOKEN` on the server only. Keep `SARVAM_API_KEY`, the three daily caps and the stable `PUBLIC_DEMO_CODE` on Render. The app gets only the public code. Do not commit credentials.
+2. Render and production require both Upstash settings. Local isolated tests can omit both to use in-memory counters. The legacy build still needs its original configuration until the rollout. Set caps conservatively during the switch because previous in-memory usage cannot be reconstructed automatically.
+3. Before each provider attempt, a single [Upstash transaction](https://upstash.com/docs/redis/features/restapi#transactions) increments the operation's UTC-day counter and sets two-day cleanup. Only the day number, operation, aggregate count and expiry are stored. All gateway instances use the same keys. A count above the limit blocks the provider. A failed transaction blocks the request with 503. An interrupted attempt can consume a slot. Never retry automatically. The public endpoint, renewal and health checks do not consume provider quota.
+4. Test against an isolated staging store with a one-call allowance and synthetic data after authorization. Verify the next call is blocked across restart and a new UTC day restores availability. Never reset the public counters to test. A revoked provider key returns a generic unavailable response and leaves Kuber's ledger accessible.
+
+Restarting the gateway invalidates bearer tokens. The client silently renews on demand with the same public code. A `/healthz` ping does not verify Redis or the provider.
+
+See [API contract](../docs/hackathon/api-contract.md) for the authenticated speech integration and the mobile handoff. The HTTPS host and live model checks require separate approval.
 
 ## Reviewing synthetic Sarvam tests
 

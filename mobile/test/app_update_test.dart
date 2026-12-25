@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:http/http.dart' as http;
 import 'package:kuberai_mobile/app_update.dart';
 import 'package:kuberai_mobile/ledger.dart';
@@ -41,7 +42,7 @@ String manifest({int versionCode = 5, String versionName = '9.9.9'}) =>
       'versionName': versionName,
       'versionCode': versionCode,
       'apkUrl': 'https://example.com/app.apk',
-      'sha256': 'abc123',
+      'sha256': 'a' * 64,
       'releaseNotes': 'Bug fixes',
     });
 
@@ -56,9 +57,20 @@ void mockInstalledVersion() {
 }
 
 void main() {
+  testWidgets('Android installer error is recoverable', (tester) async {
+    const channel = MethodChannel('kuberai/apkInstaller');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(code: 'install_failed');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(await ApkInstaller.installApk('synthetic.apk'), isFalse);
+  });
   group('UpdateConfig', () {
     test('fromEnvironment returns config with URL when set', () {
-      const config = UpdateConfig(updateCheckUrl: 'https://example.com/latest.json');
+      const config = UpdateConfig(
+        updateCheckUrl: 'https://example.com/latest.json',
+      );
       expect(config.updateCheckUrl, 'https://example.com/latest.json');
     });
 
@@ -101,18 +113,12 @@ void main() {
 
   group('DownloadProgress', () {
     test('progress calculates correctly', () {
-      final progress = DownloadProgress(
-        downloadedBytes: 50,
-        totalBytes: 100,
-      );
+      final progress = DownloadProgress(downloadedBytes: 50, totalBytes: 100);
       expect(progress.progress, 0.5);
     });
 
     test('progress returns 0 when totalBytes is 0', () {
-      final progress = DownloadProgress(
-        downloadedBytes: 50,
-        totalBytes: 0,
-      );
+      final progress = DownloadProgress(downloadedBytes: 50, totalBytes: 0);
       expect(progress.progress, 0.0);
     });
 
@@ -283,13 +289,17 @@ void main() {
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.failed);
       expect(result.failure, UpdateFailure.offline);
-      expect(result.failure!.userMessage, 'No internet connection. Please try again.');
+      expect(
+        result.failure!.userMessage,
+        'No internet connection. Please try again.',
+      );
       checker.dispose();
     });
 
     test('client exception with host lookup failure reports offline', () async {
       final checker = checkerWith(
-        (_) async => throw http.ClientException('Failed host lookup: example.com'),
+        (_) async =>
+            throw http.ClientException('Failed host lookup: example.com'),
       );
       final result = await checker.checkForUpdate();
       expect(result.failure, UpdateFailure.offline);
@@ -307,7 +317,10 @@ void main() {
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.failed);
       expect(result.failure, UpdateFailure.timeout);
-      expect(result.failure!.userMessage, 'Update check timed out. Please try again.');
+      expect(
+        result.failure!.userMessage,
+        'Update check timed out. Please try again.',
+      );
       checker.dispose();
     });
 
@@ -316,26 +329,41 @@ void main() {
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.failed);
       expect(result.failure, UpdateFailure.unavailable);
-      expect(result.failure!.userMessage, 'Update service temporarily unavailable.');
+      expect(
+        result.failure!.userMessage,
+        'Update service temporarily unavailable.',
+      );
       checker.dispose();
     });
 
     test('HTTP 429 rate limit reports service unavailable', () async {
-      final checker = checkerWith((_) async => respond('rate limited', status: 429));
+      final checker = checkerWith(
+        (_) async => respond('rate limited', status: 429),
+      );
       final result = await checker.checkForUpdate();
       expect(result.failure, UpdateFailure.unavailable);
       checker.dispose();
     });
 
-    test('HTTP 404 reports invalid manifest', () async {
-      final checker = checkerWith((_) async => respond('not found', status: 404));
+    test('HTTP 404 before first release does not report up to date', () async {
+      final checker = checkerWith(
+        (_) async => respond('not found', status: 404),
+      );
       final result = await checker.checkForUpdate();
-      expect(result.failure, UpdateFailure.invalidManifest);
-      expect(result.failure!.userMessage, 'Unable to verify update information.');
+      expect(result.status, UpdateCheckStatus.failed);
+      expect(result.failure, UpdateFailure.missingManifest);
+      expect(result.failure!.userMessage, contains('available yet'));
       checker.dispose();
     });
 
-    for (final body in ['not json at all', '[]', '{"versionName":1}', manifest(versionCode: 5).replaceAll('"abc123"', '"   "')]) {
+    for (final body in [
+      'not json at all',
+      '[]',
+      '{"versionName":1}',
+      manifest().replaceAll('a' * 64, 'abc123'),
+      manifest().replaceAll('a' * 64, 'g' * 64),
+      manifest(versionCode: 0),
+    ]) {
       test('malformed manifest "$body" reports invalidManifest', () async {
         final checker = checkerWith((_) async => respond(body));
         final result = await checker.checkForUpdate();
@@ -354,8 +382,40 @@ void main() {
       checker.dispose();
     });
 
+    test('production channel only accepts its versioned HTTPS asset', () async {
+      const asset =
+          '${UpdateConfig.repository}/releases/download/v9.9.9/kuber-signed.apk';
+      for (final url in [
+        asset,
+        asset.replaceFirst('https:', 'http:'),
+        asset.replaceFirst('v9.9.9', 'v9.9.8'),
+        asset.replaceFirst('-Hackathon', ''),
+        asset.replaceFirst('github.com', 'github.com.invalid'),
+        '$asset?redirect=x',
+      ]) {
+        final body = manifest().replaceFirst(
+          'https://example.com/app.apk',
+          url,
+        );
+        final checker = checkerWith(
+          (_) async => respond(body),
+          url: UpdateConfig.channel,
+        );
+        final result = await checker.checkForUpdate();
+        expect(
+          result.status,
+          url == asset
+              ? UpdateCheckStatus.updateAvailable
+              : UpdateCheckStatus.failed,
+        );
+        checker.dispose();
+      }
+    });
+
     test('same versionCode reports upToDate', () async {
-      final checker = checkerWith((_) async => respond(manifest(versionCode: 4)));
+      final checker = checkerWith(
+        (_) async => respond(manifest(versionCode: 4)),
+      );
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.upToDate);
       expect(result.release, isNull);
@@ -364,14 +424,18 @@ void main() {
     });
 
     test('older versionCode reports upToDate', () async {
-      final checker = checkerWith((_) async => respond(manifest(versionCode: 3)));
+      final checker = checkerWith(
+        (_) async => respond(manifest(versionCode: 3)),
+      );
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.upToDate);
       checker.dispose();
     });
 
     test('newer versionCode reports updateAvailable with release', () async {
-      final checker = checkerWith((_) async => respond(manifest(versionCode: 5)));
+      final checker = checkerWith(
+        (_) async => respond(manifest(versionCode: 5)),
+      );
       final result = await checker.checkForUpdate();
       expect(result.status, UpdateCheckStatus.updateAvailable);
       expect(result.release!.versionName, '9.9.9');
@@ -386,7 +450,9 @@ void main() {
       });
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
       );
       addTearDown(checker.dispose);
@@ -398,10 +464,14 @@ void main() {
     });
 
     test('each check performs a fresh request', () async {
-      final client = FakeHttpClient((_) async => respond(manifest(versionCode: 4)));
+      final client = FakeHttpClient(
+        (_) async => respond(manifest(versionCode: 4)),
+      );
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
       );
       addTearDown(checker.dispose);
@@ -438,10 +508,8 @@ void main() {
         ),
       );
       addTearDown(client.close);
-      final result = await checkerWith(client).downloadApk(
-        'https://example.com/app.apk',
-        digest,
-      );
+      final result = await checkerWith(client)
+          .downloadApk('https://example.com/app.apk', digest);
       expect(result.path, isNotNull);
       expect(result.failure, isNull);
       expect(await File(result.path!).readAsBytes(), bytes);
@@ -457,44 +525,43 @@ void main() {
         ),
       );
       addTearDown(client.close);
-      final result = await checkerWith(client).downloadApk(
-        'https://example.com/app.apk',
-        'f' * 64,
-      );
+      final result = await checkerWith(client)
+          .downloadApk('https://example.com/app.apk', 'f' * 64);
       expect(result.path, isNull);
       expect(result.failure, ApkDownloadFailure.hashMismatch);
       expect(await File('${dir.path}/update.apk').exists(), isFalse);
     });
 
-    test('interrupted stream reports interrupted and removes partial file', () async {
-      final client = FakeHttpClient(
-        (_) async => http.StreamedResponse(
-          Stream.fromFutures([
-            Future.value(utf8.encode('partial')),
-            Future<List<int>>.error(const SocketException('connection reset')),
-          ]),
-          200,
-          contentLength: 100,
-        ),
-      );
-      addTearDown(client.close);
-      final result = await checkerWith(client).downloadApk(
-        'https://example.com/app.apk',
-        'f' * 64,
-      );
-      expect(result.failure, ApkDownloadFailure.interrupted);
-      expect(await File('${dir.path}/update.apk').exists(), isFalse);
-    });
+    test(
+      'interrupted stream reports interrupted and removes partial file',
+      () async {
+        final client = FakeHttpClient(
+          (_) async => http.StreamedResponse(
+            Stream.fromFutures([
+              Future.value(utf8.encode('partial')),
+              Future<List<int>>.error(
+                const SocketException('connection reset'),
+              ),
+            ]),
+            200,
+            contentLength: 100,
+          ),
+        );
+        addTearDown(client.close);
+        final result = await checkerWith(client)
+            .downloadApk('https://example.com/app.apk', 'f' * 64);
+        expect(result.failure, ApkDownloadFailure.interrupted);
+        expect(await File('${dir.path}/update.apk').exists(), isFalse);
+      },
+    );
 
     test('non-200 download status reports unavailable', () async {
       final client = FakeHttpClient(
         (_) async => http.StreamedResponse(Stream.empty(), 503),
       );
       addTearDown(client.close);
-      final result = await checkerWith(client).downloadApk(
-        'https://example.com/app.apk',
-        'f' * 64,
-      );
+      final result = await checkerWith(client)
+          .downloadApk('https://example.com/app.apk', 'f' * 64);
       expect(result.failure, ApkDownloadFailure.unavailable);
     });
   });
@@ -580,7 +647,8 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
       expect(
         find.byWidgetPredicate(
-          (widget) => widget is Material &&
+          (widget) =>
+              widget is Material &&
               widget.color == const Color(0xff232528) &&
               widget.shape is RoundedRectangleBorder,
         ),
@@ -621,10 +689,12 @@ void main() {
       expect(navigation.contains(tester.getCenter(find.text('View'))), isTrue);
       await tester.pump(const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 100));
-      final fade = find.ancestor(
-        of: find.text('View'),
-        matching: find.byType(FadeTransition),
-      ).first;
+      final fade = find
+          .ancestor(
+            of: find.text('View'),
+            matching: find.byType(FadeTransition),
+          )
+          .first;
       final opacity = tester.widget<FadeTransition>(fade).opacity.value;
       expect(opacity, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
@@ -645,33 +715,48 @@ void main() {
       );
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
       );
       addTearDown(checker.dispose);
       await tester.pumpWidget(app(checker));
       await checkForUpdates(tester);
-      expect(find.text('No internet connection. Please try again.'), findsOneWidget);
+      expect(
+        find.text('No internet connection. Please try again.'),
+        findsOneWidget,
+      );
       expect(find.text('Kuber is up to date.'), findsNothing);
       expect(find.text('Up to date'), findsNothing);
     });
 
-    testWidgets('update status floats in Settings and closes with the page', (tester) async {
+    testWidgets('update status floats in Settings and closes with the page', (
+      tester,
+    ) async {
       final checker = AppUpdateChecker(
         config: const UpdateConfig(updateCheckUrl: null),
         client: FakeHttpClient((_) async => respond(manifest())),
       );
       addTearDown(checker.dispose);
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: Builder(builder: (context) => TextButton(
-            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
-              builder: (_) => SettingsScreen(ledger: ledger, updateChecker: checker),
-            )),
-            child: const Text('Open settings'),
-          )),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        SettingsScreen(ledger: ledger, updateChecker: checker),
+                  ),
+                ),
+                child: const Text('Open settings'),
+              ),
+            ),
+          ),
         ),
-      ));
+      );
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
       await checkForUpdates(tester);
@@ -687,10 +772,14 @@ void main() {
     testWidgets('successful check without newer version says up to date', (
       tester,
     ) async {
-      final client = FakeHttpClient((_) async => respond(manifest(versionCode: 4)));
+      final client = FakeHttpClient(
+        (_) async => respond(manifest(versionCode: 4)),
+      );
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
       );
       addTearDown(checker.dispose);
@@ -703,10 +792,14 @@ void main() {
     });
 
     testWidgets('newer version shows update dialog', (tester) async {
-      final client = FakeHttpClient((_) async => respond(manifest(versionCode: 5)));
+      final client = FakeHttpClient(
+        (_) async => respond(manifest(versionCode: 5)),
+      );
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
         downloadDirectory: dir,
       );
@@ -734,7 +827,9 @@ void main() {
       });
       addTearDown(client.close);
       final checker = AppUpdateChecker(
-        config: const UpdateConfig(updateCheckUrl: 'https://example.com/latest.json'),
+        config: const UpdateConfig(
+          updateCheckUrl: 'https://example.com/latest.json',
+        ),
         client: client,
         downloadDirectory: dir,
       );

@@ -12,6 +12,8 @@ import 'extraction.dart';
 import 'receipt_import.dart';
 
 import 'settings.dart';
+import 'assistant/assistant_config.dart';
+import 'assistant/assistant_screen.dart';
 import 'app_update.dart';
 
 import 'carbon.dart';
@@ -107,6 +109,7 @@ class LedgerScreen extends ConsumerStatefulWidget {
 }
 
 class _LedgerScreenState extends ConsumerState<LedgerScreen> {
+  final _assistant = AssistantConfig.resolve();
   late final AppLifecycleListener _lifecycle;
   final _updates = UpdateNotices();
   final _updateStatus = ValueNotifier<UpdateCheckStatus?>(null);
@@ -917,12 +920,23 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
+  Future<void> _openAssistant(AssistantConfig config) async {
+    if (busy || _showFamily || page != 0) return;
+    setState(() => busy = true);
+    try {
+      await openAssistant(context, config);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   void settings() => perform(() async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
         allowSnapshotting: false,
         builder: (_) => SettingsScreen(
+          assistantConfig: _showFamily ? null : _assistant,
           updateStatus: _updateStatus,
           family: _family,
           ledger: widget.ledger,
@@ -1039,6 +1053,12 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         _ => const Text('Spending'),
       },
       actions: [
+        if (page == 0 && !_showFamily && _assistant != null)
+          IconButton(
+            tooltip: 'Kuber AI',
+            onPressed: busy ? null : () => _openAssistant(_assistant),
+            icon: const Icon(Icons.auto_awesome_outlined, color: ice),
+          ).withPress(),
         if (inviting)
           IconButton(
             tooltip: 'Close invitation',

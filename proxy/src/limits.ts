@@ -13,6 +13,11 @@ export class Limits {
   constructor(
     private daily: Record<Operation, number>,
     private now: () => number,
+    private reserve?: (
+      op: Operation,
+      day: number,
+      max: number,
+    ) => Promise<void>,
   ) {}
   private check(key: string, max: number, ms: number) {
     const time = this.now();
@@ -32,6 +37,9 @@ export class Limits {
         "RATE_LIMITED",
         Math.ceil((bucket.until - time) / 1000),
       );
+  }
+  demo(ip: string) {
+    this.check("demo:" + ip, 30, 60000);
   }
   redeem(ip: string) {
     this.check("redeem:" + ip, 5, 600000);
@@ -75,6 +83,7 @@ export class Limits {
     }
     if (this.used[op] >= this.daily[op])
       throw new GatewayError("QUOTA_EXHAUSTED");
+    if (this.reserve) return this.reserve(op, day, this.daily[op]);
     this.used[op]++;
   }
 }

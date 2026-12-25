@@ -2,6 +2,8 @@
 **Owner:** Ankan Chatterjee · **Role:** Backend, AI contracts, local financial tools and security
 **Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 progress](docs/hackathon/day-1.md)
 
+**26 December restart** — Follow the [configuration checklist](docs/hackathon/day-1.md#first-task-tomorrow) before new implementation. Confirm durable counters and deployment prerequisites first. The gateway, text UI, speech adapter and release scripts are implemented locally. After separate Day 2 approval, start the Personal ledger read dispatcher and reconcile results with Analytics before enabling the controller loop.
+
 ## Revised ownership — takes precedence over master plan
 
 Ankan owns 105B, Saaras, shared proxy infrastructure and mobile transport. Ayush owns Bulbul v4 Flash end-to-end (server route, upstream adapter, tests, playback and voice UI). Ankan registers Ayush’s route in server.ts and provides the authenticated, rate-limited fixed-origin request helper in sarvam.ts. Ayush must not edit shared infrastructure; coordinate schema/config changes with Ankan. Agree on POST /api/v1/speak on Day 1: Bearer token, JSON text and language, binary audio/wav response with request ID, standard error envelope. No direct Flutter-to-Sarvam requests or client API keys.
@@ -80,7 +82,8 @@ All content endpoints require Bearer token minted by proxy, `Cache-Control: no-s
 | Route | Input | Successful output |
 | - | - | - |
 | GET /healthz | none | 200 {status:"ok"}; no model key/proxy environment disclosure |
-| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; redeem limited-use code from team privately, rate limit |
+| GET /api/v1/demo-code | Public, after opt-in | {accessCode}, rate limited |
+| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; rate-limited authentication with one shared public code |
 | POST /api/v1/transcribe | multipart file, language | {requestId, transcript, languageCode, languageProbability?} |
 | POST /api/v1/chat | {turnId, language, messages:[...]} | {requestId, assistantMessage:{role,content,tool_calls?}, finishReason, usage?} |
 | POST /api/v1/speak | {text, language} | binary audio/wav, request ID header |
@@ -236,22 +239,24 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 ```dotenv
 # proxy/.env.example — placeholders only; .env remains ignored
 SARVAM_API_KEY=
-DEMO_ACCESS_CODE_HASHES=
+PUBLIC_DEMO_CODE=
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
 PORT=8080
 DAILY_CHAT_LIMIT=200
 DAILY_STT_LIMIT=100
 DAILY_TTS_LIMIT=100
 ```
 
-Load and validate environment at boot, fail closed if missing. Use per-boot random token key for demo; operator redemption codes generated privately (e.g., cryptographically random 128+ bits) and hash configured server-side. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
+Validate the permanent public code and server-only credentials at boot. Never repurpose a private code. Use a per-boot signing key. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
 
 ## 9. Security and privacy controls
 
 - Feature flag defaults off; non-secret `AI_PROXY_URL` build define only. Require HTTPS except isolated local debug with explicit debug-only config. No hardcoded bearer/API keys in Dart defines, APK, repo, logs, screenshots, examples, CI or Git history. Use server env secret and rotate on exposure.
 
-- Hackathon auth: generate high-entropy, single-use demo codes (hash in server secret config; atomic redemption on single instance). 15-minute signed token, scoped to chat/STT/TTS, random subject and jti. Keep revocation state in memory, restart invalidates sessions with per-boot signing key; require re-redeem or organizer-approved code rotation. Codes privately distributed to team/judge, never embedded in video, README or APK. No login dependence for base app. Store token in secure storage, delete on revoke/disable; no permanent Sarvam credential on device.
+- All users can retrieve one permanent public demo code after opting in. Show Copy and Autofill in Kuber and keep access in Settings. Save the code and session in origin-bound secure storage. Renew only on demand with one shared attempt after expiry or verified pre-provider rejection. Preserve drafts and replies on failure. Disabling clears local credentials and revokes this token when possible. Public access can exhaust the shared allowance. The offline ledger remains independent.
 
-- Proxy rate limits e.g. 5 redeem attempts/10min/IP, 10 chat calls/min/token, 6 STT/min, 6 TTS/min, 2 concurrent requests/session, global cap configurable; cap overall API spend with provider quotas if available and fail closed after local daily allowance. Single-instance in-memory counters acceptable only for restricted demo; production scaling needs shared durable auth/rate counters (not finance storage). Do not create unauthenticated proxy.
+- Rate limits apply to the public endpoint (30/min per peer), sessions (5/10 min per peer) and shared demo (10 chat/min, 6 STT/min, 6 TTS/min, 2 concurrent). Keep short windows in memory and reserve UTC daily attempts atomically in Upstash on Render. Store counters only. A quota outage blocks paid requests. Keep the provider key and Redis token server-side.
 
 - No content logs, analytics, crash reports containing text, audio or finance payloads. Only redacted request-id, model, status, elapsed time and token/byte counts. Disable hosting body logging; inspect config. Never store provider responses server-side. Enforce mp/time/character/token limits before calling vendor; allowlist MIME + WAV signature, request parser budgets; close connections on abort, cleanup.
 

@@ -231,17 +231,19 @@ flowchart LR
 
 ### At the gateway
 
-The [Express server](proxy/src/server.ts) keeps the Sarvam key on the server, fixes the upstream models and applies request limits and daily quotas. It has no finance database. Sessions, revocations and counters are held in memory on one instance.
+The [Express server](proxy/src/server.ts) keeps the Sarvam key on the server, fixes the upstream models and applies request limits and daily quotas. It has no finance database. Short rate windows and token revocations are in memory. The updated gateway reserves daily attempts in Upstash before contacting Sarvam. Only aggregate counters go to Redis.
 
 | Endpoint | Day 1 behavior |
 | --- | --- |
 | `GET /healthz` | Check that the gateway is running. |
-| `POST /api/v1/session` | Exchange a single-use access code for a 15-minute bearer token. |
+| `GET /api/v1/demo-code` | Retrieve the public demo code after opting in. |
+| `POST /api/v1/session` | Exchange the shared code for a 15-minute bearer token. |
 | `POST /api/v1/chat` | Send a validated turn to `sarvam-105b` with `reasoning_effort` set to `"none"`. |
 | `POST /api/v1/transcribe` | Send up to 25 seconds of mono 16 kHz PCM16 WAV audio to `saaras:v4`. The entire multipart request is limited to 2 MiB. |
+| `POST /api/v1/speak` | Synthesize selected text with `bulbul:v4-flash` as mono 16 kHz PCM16 WAV. |
 | `POST /api/v1/revoke` | Revoke the current session. |
 
-Chat allows up to 16 messages, a 16 KiB JSON body, three tool rounds and five tool calls within 75 seconds. There are no automatic paid retries. The optional `/api/v1/speak` route is unregistered pending Bulbul v4 Flash integration.
+Chat allows up to 16 messages, a 16 KiB JSON body, three tool rounds and five tool calls within 75 seconds. There are no automatic paid retries. The local authenticated gateway returned HTTP 200 for live Bulbul requests in English, Hindi and Bengali, and for a Hindi Saaras transcription. Render rollout and device playback remain pending.
 
 ### Financial tools
 
@@ -256,15 +258,15 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 
 ### Access controls
 
-The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). Each developer uses their own single-use access code. Only the SHA-256 hashes and provider key belong in Render's environment. Codes and session tokens stay out of Flutter build flags, assets and Git.
+The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). The shared demo is public. Everyone shares the usage allowance. The server keeps the Sarvam key and Redis credentials private.
 
-From `mobile/`, launch with the public settings below. The assistant defaults to off. The app still needs the Flutter controller and runtime code entry connected to the HTTP transport.
+From `mobile/`, launch with the public settings below. The assistant defaults to off. In Personal, enable AI and use the displayed code directly or select Copy or Autofill. Settings → Kuber AI → Demo Access Code shows it again. Kuber remembers activation securely and renews sessions on demand. Disabling AI forgets access and revokes the current session when online. This requires the updated gateway, pending rollout.
 
 ```sh
 flutter run --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com
 ```
 
-Redeeming a code creates a 15-minute session. Revoking the session or letting it expire leaves the code consumed on that gateway instance. The following checks ran against Render on 25 December 2026 using synthetic inputs.
+The following historical checks used synthetic inputs against the earlier single-use Render build on 25 December 2026, before the local renewal and Bulbul changes.
 
 | Request | Expected protection | Observed HTTP |
 | --- | --- | ---: |

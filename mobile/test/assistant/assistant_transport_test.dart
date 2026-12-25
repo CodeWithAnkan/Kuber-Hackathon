@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,7 +11,11 @@ import 'package:kuberai_mobile/assistant/assistant_config.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_transport.dart';
 
+import 'demo_fixture.dart';
+
 class _Fake implements AssistantTransport {
+  @override
+  Future<String> demoCode() async => syntheticDemoCode;
   bool cancelled = false;
   @override
   Future<AssistantSession> redeemSession(String accessCode) async =>
@@ -41,6 +50,90 @@ class _Fake implements AssistantTransport {
 }
 
 void main() {
+  test('code lookup is an anonymous GET and rejects unexpected data', () async {
+    for (final value in [
+      {'accessCode': syntheticDemoCode},
+      {'accessCode': 'private'},
+      {'accessCode': syntheticDemoCode, 'extra': true},
+    ]) {
+      final client = HttpAssistantTransport(
+        AssistantConfig.resolve(enabled: true)!,
+        session: () => null,
+        createClient: () => MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/api/v1/demo-code');
+          expect(request.followRedirects, isFalse);
+          expect(request.headers.containsKey('authorization'), isFalse);
+          expect(request.body, isEmpty);
+          return http.Response(
+            jsonEncode(value),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      if (value.length == 1 && value['accessCode'] == syntheticDemoCode) {
+        expect(await client.demoCode(), syntheticDemoCode);
+      } else {
+        await expectLater(client.demoCode(), throwsA(isA<AssistantFailure>()));
+      }
+    }
+  });
+  test(
+    'all operations share one renewal, including concurrent speech',
+    () async {
+      int count = 0;
+      final pending = Completer<void>();
+      final transport = RenewingTransport(_Fake(), () => null, () {
+        count++;
+        return pending.future;
+      }, DateTime.now);
+      final a = transport.speak('hi', 'en-IN');
+      final b = transport.transcribe(VoiceClip(Uint8List(1)), 'en-IN');
+      final c = transport.chat(
+        ChatTurn('id', 'en-IN', [const UserMessage('hi')]),
+      );
+      expect(count, 1);
+      pending.complete();
+      await Future.wait<Object>([a, b, c]);
+      expect(count, 1);
+    },
+  );
+  test('only a matching Kuber 401 permits one recovery', () async {
+    for (final status in [401, 403, 429, 502, 504, 503, 0]) {
+      var count = 0, renewals = 0;
+      final current = AssistantSession(
+        'test',
+        DateTime.now().add(const Duration(minutes: 10)),
+      );
+      final raw = HttpAssistantTransport(
+        AssistantConfig.resolve(enabled: true)!,
+        session: () => current,
+        createClient: () => MockClient((r) async {
+          count++;
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'code': 'AUTH_REQUIRED',
+                'requestId': status == 0 ? 'wrong' : 'id',
+              },
+            }),
+            status == 0 ? 401 : status,
+            headers: {'content-type': 'application/json', 'x-request-id': 'id'},
+          );
+        }),
+      );
+      final client = RenewingTransport(raw, () => current, () async {
+        renewals++;
+      }, DateTime.now);
+      await expectLater(
+        client.speak('hi', 'en-IN'),
+        throwsA(isA<AssistantFailure>()),
+      );
+      expect(count, status == 401 ? 2 : 1);
+      expect(renewals, status == 401 ? 1 : 0);
+    }
+  });
   test('Render is the default origin and build settings are overridable', () {
     const configured = String.fromEnvironment(
       'AI_PROXY_URL',

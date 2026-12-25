@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'assistant/assistant_config.dart';
+import 'assistant/assistant_screen.dart';
 import 'app_update.dart';
 import 'backup.dart';
 import 'carbon.dart';
@@ -126,6 +128,7 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.ledger,
     this.onRestore,
+    this.assistantConfig,
     this.receipts,
     this.updateChecker,
     this.updateStatus,
@@ -134,6 +137,7 @@ class SettingsScreen extends StatefulWidget {
   final Ledger ledger;
   final FamilyService? family;
   final VoidCallback? onRestore;
+  final AssistantConfig? assistantConfig;
   final ReceiptStore? receipts;
   final AppUpdateChecker? updateChecker;
   final ValueNotifier<UpdateCheckStatus?>? updateStatus;
@@ -490,6 +494,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                   ],
                 ),
+                if (widget.assistantConfig case final config?)
+                  _section(
+                    'PERSONAL',
+                    children: [
+                      InkWell(
+                        onTap: _isDownloading || _installing || _backupBusy
+                            ? null
+                            : () => openAssistant(context, config, settings: true),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: _row(
+                            Icons.auto_awesome_outlined,
+                            'Kuber AI',
+                            description: 'Demo access code, language and consent',
+                            trailing: const Icon(Icons.chevron_right),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 _section(
                   'APP & UPDATES',
                   children: [

@@ -1,6 +1,6 @@
 # Kuber × Sarvam AI — Ayush (Member B)
 **Owner:** Ayush · **Role:** Flutter experience, controller orchestration, voice and accessibility
-**Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** planned, not implemented
+**Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 implemented locally by Ankan, verification and handoff](docs/hackathon/day-1.md#member-b-handoff)
 
 ## Revised ownership — takes precedence over master plan
 
@@ -80,7 +80,8 @@ All content endpoints require Bearer token minted by proxy, `Cache-Control: no-s
 | Route | Input | Successful output |
 | - | - | - |
 | GET /healthz | none | 200 {status:"ok"}; no model key/proxy environment disclosure |
-| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; redeem limited-use code from team privately, rate limit |
+| GET /api/v1/demo-code | Public, after opt-in | {accessCode}, rate limited |
+| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; rate-limited authentication with one shared public code |
 | POST /api/v1/transcribe | multipart file, language | {requestId, transcript, languageCode, languageProbability?} |
 | POST /api/v1/chat | {turnId, language, messages:[...]} | {requestId, assistantMessage:{role,content,tool_calls?}, finishReason, usage?} |
 | POST /api/v1/speak | {text, language} | binary audio/wav, request ID header |
@@ -124,7 +125,7 @@ Additional backend files: `proxy/src/routes/speak.ts`, `proxy/src/services/bulbu
 | --- | --- |
 | `mobile/lib/assistant/assistant_controller.dart` | State machine, fake/real transport via injection, bounded validated tool loop, consent, cancellation, draft status, audio playback and errors |
 | `mobile/lib/assistant/assistant_preferences.dart` | Default-off preference, consent version, language and auto-detect |
-| `mobile/lib/assistant/assistant_credentials.dart` | Secure storage of short-lived token, expiry, clear on revoke/disable (transport owned by Ankan) |
+| `mobile/lib/assistant/assistant_credentials.dart` | Secure storage of reusable code and short-lived token, expiry, clear on revoke/disable (transport owned by Ankan) |
 | `mobile/lib/assistant/assistant_voice.dart` | Recorder/player interfaces, lifecycle, app-private WAV capture/cleanup; fake adapters for tests |
 | `mobile/lib/assistant/assistant_screen.dart` | Dedicated assistant chat, chips, mic, text input, cancellation and status |
 | `mobile/lib/assistant/assistant_review.dart` | Consent preview and editable local draft/confirmation sheet |
@@ -190,7 +191,7 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 
 - Feature flag defaults off; non-secret `AI_PROXY_URL` build define only. Require HTTPS except isolated local debug with explicit debug-only config. No hardcoded bearer/API keys in Dart defines, APK, repo, logs, screenshots, examples, CI or Git history. Use server env secret and rotate on exposure.
 
-- Hackathon auth: generate high-entropy, single-use demo codes (hash in server secret config; atomic redemption on single instance). 15-minute signed token, scoped to chat/STT/TTS, random subject and jti. Keep revocation state in memory, restart invalidates sessions with per-boot signing key; require re-redeem or organizer-approved code rotation. Codes privately distributed to team/judge, never embedded in video, README or APK. No login dependence for base app. Store token in secure storage, delete on revoke/disable; no permanent Sarvam credential on device.
+- All users can retrieve one permanent public demo code after opting in. Show Copy and Autofill in Kuber and keep access in Settings. Save the code and session in origin-bound secure storage. Renew only on demand with one shared attempt after expiry or verified pre-provider rejection. Preserve drafts and replies on failure. Disabling clears local credentials and revokes this token when possible. Public access can exhaust the shared allowance. The offline ledger remains independent.
 
 - Explicit feature disclosure: Sarvam cloud receives audio for STT, text and consented summaries for LLM, and selected response text for TTS; data transmitted to vendor may be retained by it. Do not promise zero retention, zero training or legal compliance; model API data retention/training terms were not confirmed in retrieved docs. Ask Sarvam support for current terms and document them before public rollout. Use synthetic financial data in hackathon demos and live API tests.
 
@@ -199,6 +200,10 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 - Treat transcript, tool output, user text and model response as untrusted. Prompt injection defenses are enforced at tool/scope and network layers, not just prompt. No remote tool config or arbitrary URLs. UI displays plain selectable text, never executes HTML/links/commands. Strip control chars, reject unknown fields. No LLM access to secrets, filesystem, FamilyService or DB connection.
 
 - Apply microphone permission only when tapping record; permission denial offers text. Stop on app background, interruptions, disposal and cancel; delete clip/audio file after use, startup remove orphaned assistant-only temp files. Use app-private temp directory (path_provider), not shared media. Clear session deletes in-memory chat/drafts/audio; disabling prevents even health checks.
+
+## Member B handoff
+
+Ankan completed the 25 December implementation. Review the [closeout and configuration checklist](docs/hackathon/day-1.md#closeout-and-26-december-restart) and [Member B evidence](docs/hackathon/day-1.md#member-b-handoff). Reuse the existing controller, renewing transport, secure activation, plugins and authenticated Bulbul route. After Day 2 approval, start with recording lifecycle tests and editable transcript review. Wait for Ankan’s validated Personal dispatcher before enabling the tool loop.
 
 ## Daily implementation checklist
 

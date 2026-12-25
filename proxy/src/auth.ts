@@ -6,24 +6,25 @@ import type { Operation } from "./config.js";
 const lifetime = 900;
 export class Sessions {
   readonly #key = randomBytes(32);
-  readonly #unused: Set<string>;
-  readonly #revoked = new Set<string>();
+  // Per-boot subjects group quota windows without exposing the allowlisted hash.
+  readonly #subject = randomUUID();
+  readonly #digest: string;
+  readonly #revoked = new Map<string, number>();
   constructor(
-    hashes: readonly string[],
+    publicCode: string,
     private now: () => number,
   ) {
-    this.#unused = new Set(hashes);
+    this.#digest = createHash("sha256").update(publicCode).digest("hex");
   }
   async redeem(accessCode: string) {
     const digest = createHash("sha256").update(accessCode).digest("hex");
-    // Consume synchronously before signing so only one concurrent request wins.
-    if (!this.#unused.delete(digest)) throw new GatewayError("FORBIDDEN");
+    if (digest !== this.#digest) throw new GatewayError("FORBIDDEN");
     const issued = Math.floor(this.now() / 1000);
     const accessToken = await new SignJWT({
       scope: ["chat", "transcribe", "speak"],
     })
       .setProtectedHeader({ alg: "HS256" })
-      .setSubject(randomUUID())
+      .setSubject(this.#subject)
       .setJti(randomUUID())
       .setIssuer("kuber")
       .setAudience("assistant")
@@ -44,16 +45,24 @@ export class Sessions {
     }).catch(() => {
       throw new GatewayError("AUTH_REQUIRED");
     });
-    if (!payload.jti || this.#revoked.has(payload.jti))
+    if (
+      !payload.sub ||
+      !payload.exp ||
+      !payload.jti ||
+      this.#revoked.has(payload.jti)
+    )
       throw new GatewayError("AUTH_REQUIRED");
     if (
       operation &&
       (!Array.isArray(payload.scope) || !payload.scope.includes(operation))
     )
       throw new GatewayError("FORBIDDEN");
-    return payload.jti;
+    return { subject: payload.sub, id: payload.jti, expiry: payload.exp };
   }
-  revoke(id: string) {
-    this.#revoked.add(id);
+  revoke({ id, expiry }: { id: string; expiry: number }) {
+    const now = this.now() / 1000;
+    for (const [key, end] of this.#revoked)
+      if (end <= now) this.#revoked.delete(key);
+    this.#revoked.set(id, expiry);
   }
 }
