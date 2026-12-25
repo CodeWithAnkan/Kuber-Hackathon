@@ -72,7 +72,11 @@ if (
 ) {
   const config = readConfig();
   // Terminate HTTPS at the trusted local reverse proxy.
-  const server = createApp(config).listen(config.port, "127.0.0.1");
+  const host = process.env.RENDER === "true"
+    ? "0.0.0.0"
+    : "127.0.0.1";
+
+  const server = createApp(config).listen(config.port, host);
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
 }
