@@ -2,9 +2,189 @@
 
 **Save More Money · Sarvam AI Year-End Hackathon**
 
-Kuber is a local-first Flutter expense ledger. Its assistant is designed to answer questions such as “Can I save ₹10,000 next month?” using the Personal Ledger on the device. Dart calculates the figures. Sarvam explains them.
+> **I spent ₹32,400 last month. Where could I cut ₹10,000?**
+>
+> In Kuber’s synthetic test, Sarvam 105B proposed four spending cuts. Kuber checked each one and calculated **₹22,400 in projected spending** with **₹0 shortfall**. The model’s final answer matched all nine amount checks.
 
-**Day 1 · 25 December 2026** — The gateway supports chat and transcription. A synthetic test connects the gateway to the Dart savings calculator. The assistant is off by default, and the Flutter conversation flow is still in development.
+Kuber is a local-first Flutter expense ledger. It uses Saaras v4 for transcription and Sarvam 105B to suggest spending cuts. Dart checks the plan in integer paise, so a user can see exactly where the money would come from. No money moved and no ledger entry changed during these tests.
+
+## Day 1 at a glance
+
+**Ankan Chatterjee · Member A · 25 December 2026**
+
+Ankan built the authenticated gateway, integrated Sarvam 105B and Saaras v4, defined eight financial tool contracts and implemented the local savings calculator.
+
+| What was tested | Result | Evidence |
+| --- | --- | --- |
+| Sarvam 105B · live | 3 successful calls, 2 tool requests, 1 final answer | [Follow the conversation](#sarvam-105b-savings-walkthrough) |
+| Savings arithmetic · local Dart | 4 category cuts, 9 of 9 amounts matched, no fallback | [Check the numbers](#how-the-four-cuts-add-up) |
+| Saaras v4 · live | 5.825 seconds of English speech, HTTP 200, transcript matched | [Inspect the speech test](#saaras-v4-speech-to-text) |
+| Gateway and Flutter · offline | 32 gateway tests and 10 Flutter assistant tests passed | [Run the checks](#run-the-assistant-checks) |
+
+**Scope.** The two live tests ran separately with synthetic inputs. The savings test used an authenticated gateway and a Dart test bridge. It explicitly named the two tools. The Flutter assistant is off by default. The full voice-to-plan experience and unprompted tool selection still need end-to-end testing.
+
+[Architecture](#architecture) · [All eight tools](#financial-tools) · [Daily progress](#daily-progress)
+
+## Sarvam 105B savings walkthrough
+
+### The request
+
+The [English test](proxy/test/savings-smoke.ts) ran on 25 December 2026, so “last month” meant November 2026.
+
+> I spent ₹32,400 last month. I want to reduce my monthly spending by ₹10,000. How can I achieve that? Use `get_category_breakdown`, then `propose_savings`. Show the baseline, cuts, projected spending and shortfall in rupees using digits.
+
+The model requested data first, then proposed cuts. The test supplied only synthetic category totals. A [Dart test bridge](mobile/test/assistant/savings_probe.dart) called the [assistant’s calculator](mobile/lib/assistant/savings_calculator.dart), without opening a database.
+
+```mermaid
+sequenceDiagram
+    participant T as Synthetic test
+    participant G as Kuber gateway
+    participant S as Sarvam 105B
+    participant D as Local Dart calculator
+    T->>G: Ask for a monthly reduction of INR 10,000
+    G->>S: 1. Send question and tool definitions
+    S-->>G: Request November spending by category
+    G-->>T: Validated tool request
+    T->>G: Return five category totals
+    G->>S: 2. Send aggregate spending in paise
+    S-->>G: Propose four cuts
+    G-->>T: Validated savings proposal
+    T->>D: Check proposal against eligible amounts
+    D-->>T: Projected spend and shortfall in paise
+    T->>G: Return local projection
+    G->>S: 3. Supply labeled rupee amounts, disable tools
+    S-->>G: Final answer
+    G-->>T: All nine labeled amounts match
+```
+
+### Three live calls
+
+Each row represents one request to `POST /api/v1/chat` and its corresponding Sarvam `POST /v2/chat/completions` call. The last request disabled tools because Kuber already had a complete projection.
+
+| Call | What Kuber sent | What 105B returned | Finish reason | Sarvam / gateway HTTP |
+| ---: | --- | --- | --- | --- |
+| 1 | Question and allowed tools | `get_category_breakdown` for `2026-11` | `tool_calls` | 200 / 200 |
+| 2 | November category totals, explicitly labeled in paise | `propose_savings` with `targetPaise` of `1000000` and four cuts | `tool_calls` | 200 / 200 |
+| 3 | Checked plan formatted in rupees | A visible monthly plan that passed validation unchanged | `stop` | 200 / 200 |
+
+<details>
+<summary>Inspect the synthetic request, model settings and token counts</summary>
+
+The initial gateway request body is reproduced from the public test fixture. Authentication headers are omitted.
+
+```json
+{
+  "turnId": "synthetic-savings",
+  "language": "en-IN",
+  "messages": [
+    {
+      "role": "user",
+      "content": "I spent ₹32,400 last month. I want to reduce my monthly spending by ₹10,000. How can I achieve that? Use get_category_breakdown, then propose_savings. Show the baseline, cuts, projected spending and shortfall in rupees using digits."
+    }
+  ]
+}
+```
+
+The [gateway](proxy/src/routes/chat.ts) adds the system prompt and tool definitions. It pins the model to `sarvam-105b` with `reasoning_effort: "none"`, `max_tokens: 700`, `temperature: 0.2`, `parallel_tool_calls: false` and `stream: false`. Token counts below cover this conversation only.
+
+| Call | `tool_choice` | Prompt tokens | Completion tokens | Total |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | `auto` | 1,634 | 24 | 1,658 |
+| 2 | `auto` | 1,824 | 126 | 1,950 |
+| 3 | `none` | 914 | 125 | 1,039 |
+| **Total** | | **4,372** | **275** | **4,647** |
+
+</details>
+
+### How the four cuts add up
+
+The table combines the synthetic November totals, the four cuts proposed by 105B and the balance left in each category. The **Other** category stays untouched. The figures describe a possible future month.
+
+| Category | November spending | Proposed cut | Projected spending |
+| --- | ---: | ---: | ---: |
+| Dining | ₹6,500 | ₹2,500 | ₹4,000 |
+| Shopping | ₹8,000 | ₹2,500 | ₹5,500 |
+| Subscriptions | ₹2,500 | ₹2,000 | ₹500 |
+| Entertainment | ₹4,000 | ₹3,000 | ₹1,000 |
+| Other | ₹11,400 | ₹0 | ₹11,400 |
+| **Total** | **₹32,400** | **₹10,000** | **₹22,400** |
+
+**Target met in the projection.** The four cuts cover the requested ₹10,000. Subtracting them from ₹32,400 leaves ₹22,400. The remaining gap is ₹0. The user would still have to make those cuts to realize the savings.
+
+<details>
+<summary>Compare the local result with all nine amounts in the final answer</summary>
+
+The gateway checked the title and each label–amount pair. The original English response passed. The deterministic fallback was unused.
+
+| Label in the answer | Local value in paise | 105B answer |
+| --- | ---: | ---: |
+| Baseline spending | 3,240,000 | ₹32,400.00 |
+| Target reduction | 1,000,000 | ₹10,000.00 |
+| Dining cut | 250,000 | ₹2,500.00 |
+| Shopping cut | 250,000 | ₹2,500.00 |
+| Subscription cut | 200,000 | ₹2,000.00 |
+| Entertainment cut | 300,000 | ₹3,000.00 |
+| Total proposed reduction | 1,000,000 | ₹10,000.00 |
+| Projected spending | 2,240,000 | ₹22,400.00 |
+| Shortfall | 0 | ₹0.00 |
+
+</details>
+
+### What happens when the target is too high?
+
+Kuber reports the gap instead of inventing additional savings. These [offline Dart cases](mobile/test/assistant/savings_calculator_test.dart) use a separate set of cuts totaling ₹10,000. The one-paisa case checks that rounding cannot turn a missed target into a success.
+
+| Requested reduction | Valid cuts | Shortfall | Target met? |
+| ---: | ---: | ---: | :---: |
+| ₹10,000.00 | ₹10,000.00 | ₹0.00 | Yes |
+| ₹10,000.01 | ₹10,000.00 | ₹0.01 | No |
+| ₹12,000.00 | ₹10,000.00 | ₹2,000.00 | No |
+
+### What changed during testing
+
+| Issue observed | Change | Evidence |
+| --- | --- | --- |
+| With JSON `null` for reasoning effort, a live response reached the 700-token limit without visible text or a tool call. | Set `reasoning_effort` to the string `"none"` and kept the cap. | The final live run ended with `stop` after two tool calls. |
+| One proposal treated the projected spend of ₹22,400 as the reduction target. | Defined `targetPaise` as the amount to cut. | The verified proposal requested a ₹10,000 reduction. |
+| An earlier recap labeled eight paise amounts as rupees, inflating their displayed values by 100×. | Format the final figures in rupees before asking for the answer. Check each amount against its label. | All nine figures matched in the final run. [Offline tests](proxy/test/savings-recap.test.ts) also cover swapped labels, missing figures and extra claims. |
+
+If the model returns an inconsistent recap, the [gateway](proxy/src/savings.ts) renders the approved figures directly without another paid request.
+
+## Saaras v4 speech to text
+
+**Live result.** Kuber submitted a 5.825-second synthetic English speech clip through the authenticated transcription route. The gateway returned **HTTP 200**. After normalization, the transcript matched the reference script. This verifies one English fixture. It does not establish multilingual accuracy or the accuracy of spoken currency amounts.
+
+| Stage | Request or result |
+| --- | --- |
+| Client → Kuber | `POST /api/v1/transcribe` with a multipart WAV `file` and a `language` field |
+| [Audio validation](proxy/src/routes/transcribe.ts) | Check the WAV structure, mono channel, 16 kHz sample rate, 16-bit PCM and duration. Rebuild the header to remove embedded metadata. |
+| [Kuber → Sarvam](proxy/src/sarvam.ts) | `POST /speech-to-text` with `model=saaras:v4`, `mode=transcribe`, `language_code` and the sanitized audio as `clip.wav` |
+| Response → client | Return `requestId`, `transcript`, nullable `languageCode` and optional `languageProbability`. The probability refers to language detection. |
+| User control | The planned Flutter flow lets the user edit and explicitly send the transcript. Transcription alone cannot save an expense. |
+
+<details>
+<summary>See an offline response example and audio boundary tests</summary>
+
+The [mocked transcription test](proxy/test/transcribe.test.ts) sends a 25-second generated WAV with `language=unknown`. This example shows the gateway response when the provider omits the probability. The request ID is a placeholder. The live English script and audio are not included.
+
+```json
+{
+  "requestId": "<generated per request>",
+  "transcript": "Tea",
+  "languageCode": null
+}
+```
+
+| Offline input | Expected gateway behavior |
+| --- | --- |
+| Valid 25-second WAV | HTTP 200 with a mocked transcript |
+| Stereo, truncated WAV, wrong MIME type or unsupported language | HTTP 400 before contacting Sarvam |
+| Audio over 25 seconds or multipart body over 2 MiB | HTTP 413 before contacting Sarvam |
+| Provider returns an invalid language probability | HTTP 502 |
+
+The route accepts `en-IN`, `hi-IN`, `bn-IN` and `unknown` for automatic language detection. Bengali response mapping was exercised with a mock. Hindi, Bengali and Hinglish still require live end-to-end checks.
+
+</details>
 
 ## Architecture
 
@@ -58,7 +238,19 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 | Draft up to 10 expenses for review and explicit confirmation | `propose_expenses` |
 | Propose category cuts against a savings target | `propose_savings` |
 
-The [gateway savings check](proxy/src/savings.ts) converts the local result into exact rupee amounts for the model. If the reply fails the amount checks, the gateway returns a summary built from the local figures.
+### Access controls
+
+The Day 1 HTTPS check used a temporary development endpoint. These are the observed results in order. The endpoint and credentials are private.
+
+| Request | Expected protection | Observed HTTP |
+| --- | --- | ---: |
+| Health check | Public availability check | 200 |
+| Chat without a token | Deny access | 401 |
+| Redeem a valid single-use code | Issue a scoped session | 200 |
+| Revoke the session | Invalidate the token | 204 |
+| Reuse the revoked token | Deny access | 401 |
+
+See the [session tests](proxy/test/auth.test.ts) and [gateway security tests](proxy/test/security.test.ts) for offline checks.
 
 ## Run the assistant checks
 
@@ -88,12 +280,7 @@ See the [gateway setup guide](proxy/README.md) for configuration, HTTPS and the 
 
 ### Day 1 · 25 December 2026
 
-- **Offline checks** — 32 gateway tests and 10 Flutter assistant tests passed. TypeScript and targeted Flutter analysis passed.
-- **Live savings check** — The [synthetic conversation](proxy/test/savings-smoke.ts) explicitly requested `get_category_breakdown` and `propose_savings`. Across three 105B calls, the model returned a plan and a final answer. All nine figures matched the [Dart result](mobile/test/assistant/savings_probe.dart) without a fallback.
-- **Live transcription** — Saaras v4 matched the expected English transcript after normalization.
-
-| Synthetic monthly baseline | Savings target | Proposed cuts | Projected spending | Shortfall |
-| ---: | ---: | ---: | ---: | ---: |
-| ₹32,400 | ₹10,000 | ₹10,000 | ₹22,400 | ₹0 |
+- **Completed** — Authenticated gateway, eight tool contracts, live English savings and transcription checks, and local savings validation.
+- **Verified offline** — 32 gateway tests and 10 Flutter assistant tests passed. TypeScript and targeted Flutter analysis passed. Hindi and Bengali savings recaps were checked offline.
 
 **Still pending** — Connect the Flutter client, controller and tool dispatcher, add consent and expense confirmation screens, and integrate voice playback. Test tool selection without naming the tools and verify multilingual conversations end to end.
