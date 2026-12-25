@@ -1,0 +1,338 @@
+{
+  "today": "2026-12-25",
+  "good": {
+    "get_month_summary": {
+      "month": "2026-12"
+    },
+    "get_category_breakdown": {
+      "month": "2025-12"
+    },
+    "get_budget_status": {
+      "month": "2026-11"
+    },
+    "get_outstanding_summary": {},
+    "get_recurring_summary": {},
+    "compare_months": {
+      "currentMonth": "2026-12",
+      "previousMonth": "2026-11"
+    },
+    "propose_expenses": {
+      "date": "2026-12-22",
+      "items": [
+        {
+          "description": "Tea",
+          "amountPaise": 2300,
+          "category": "dining"
+        },
+        {
+          "description": "Bus",
+          "amountPaise": 700,
+          "category": "transport"
+        }
+      ]
+    },
+    "propose_savings": {
+      "month": "2026-11",
+      "targetPaise": 1000000,
+      "cuts": [
+        {
+          "category": "shopping",
+          "proposedReductionPaise": 30000
+        }
+      ]
+    }
+  },
+  "bad": [
+    {
+      "name": "get_month_summary",
+      "args": {
+        "month": "2026-12",
+        "other": true
+      }
+    },
+    {
+      "name": "get_category_breakdown",
+      "args": {
+        "month": "2025-12",
+        "other": true
+      }
+    },
+    {
+      "name": "get_budget_status",
+      "args": {
+        "month": "2026-11",
+        "other": true
+      }
+    },
+    {
+      "name": "get_outstanding_summary",
+      "args": {
+        "other": true
+      }
+    },
+    {
+      "name": "get_recurring_summary",
+      "args": {
+        "other": true
+      }
+    },
+    {
+      "name": "compare_months",
+      "args": {
+        "currentMonth": "2026-12",
+        "previousMonth": "2026-11",
+        "other": true
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "dining"
+          },
+          {
+            "description": "Bus",
+            "amountPaise": 700,
+            "category": "transport"
+          }
+        ],
+        "other": true
+      }
+    },
+    {
+      "name": "propose_savings",
+      "args": {
+        "month": "2026-11",
+        "targetPaise": 1000000,
+        "cuts": [
+          {
+            "category": "shopping",
+            "proposedReductionPaise": 30000
+          }
+        ],
+        "other": true
+      }
+    },
+    {
+      "name": "delete_all",
+      "args": {}
+    },
+    {
+      "name": "get_month_summary",
+      "args": {
+        "month": "2025-11"
+      }
+    },
+    {
+      "name": "get_month_summary",
+      "args": {
+        "month": "2026-13"
+      }
+    },
+    {
+      "name": "get_month_summary",
+      "args": {
+        "month": "2027-01"
+      }
+    },
+    {
+      "name": "get_month_summary",
+      "args": {
+        "month": "2026-1"
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-02-30",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "dining"
+          },
+          {
+            "description": "Bus",
+            "amountPaise": 700,
+            "category": "transport"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-26",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "dining"
+          },
+          {
+            "description": "Bus",
+            "amountPaise": 700,
+            "category": "transport"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-1-1",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "dining"
+          },
+          {
+            "description": "Bus",
+            "amountPaise": 700,
+            "category": "transport"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 1.25,
+            "category": "dining"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 0,
+            "category": "dining"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 1000000000000,
+            "category": "dining"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": " ",
+            "amountPaise": 2300,
+            "category": "dining"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "rent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_expenses",
+      "args": {
+        "date": "2026-12-22",
+        "items": [
+          {
+            "description": "Tea",
+            "amountPaise": 2300,
+            "category": "dining",
+            "note": "x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_savings",
+      "args": {
+        "month": "2026-11",
+        "targetPaise": 0,
+        "cuts": [
+          {
+            "category": "shopping",
+            "proposedReductionPaise": 30000
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_savings",
+      "args": {
+        "month": "2026-11",
+        "targetPaise": 1000000,
+        "cuts": [
+          {
+            "category": "shopping",
+            "proposedReductionPaise": 30000
+          },
+          {
+            "category": "shopping",
+            "proposedReductionPaise": 30000
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_savings",
+      "args": {
+        "month": "2026-11",
+        "targetPaise": 1000000,
+        "cuts": [
+          {
+            "category": "health",
+            "proposedReductionPaise": 30000
+          }
+        ]
+      }
+    },
+    {
+      "name": "propose_savings",
+      "args": {
+        "month": "2026-12",
+        "targetPaise": 1000000,
+        "cuts": [
+          {
+            "category": "shopping",
+            "proposedReductionPaise": 30000
+          }
+        ]
+      }
+    }
+  ]
+}

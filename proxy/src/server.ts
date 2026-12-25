@@ -1,0 +1,78 @@
+import express, { type RequestHandler } from "express";
+import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { Sessions } from "./auth.js";
+import { Limits } from "./limits.js";
+import { GatewayError, handleError } from "./errors.js";
+import { readConfig, type Config, type Operation } from "./config.js";
+import { sessionRoutes } from "./routes/session.js";
+import { bindUpstream } from "./sarvam.js";
+import { chatRoute } from "./routes/chat.js";
+import { upload, transcribe } from "./routes/transcribe.js";
+
+export function createApp(
+  config: Config,
+  options: {
+    now?: () => number;
+    speak?: RequestHandler;
+    send?: typeof fetch;
+    deadlineMs?: number;
+  } = {},
+) {
+  const now = options.now ?? Date.now;
+  const sessions = new Sessions(config.codeHashes, now);
+  const limits = new Limits(config.daily, now);
+  const app = express();
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    const requestId = randomUUID();
+    res.locals.requestId = requestId;
+    res.set({ "Cache-Control": "no-store", "X-Request-ID": requestId });
+    next();
+  });
+  app.get("/healthz", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+  app.use("/api/v1", sessionRoutes(sessions, limits));
+  function protect(op: Operation): RequestHandler {
+    return async (req, res, next) => {
+      const id = await sessions.verify(req.get("authorization"), op);
+      if (res.destroyed) return;
+      const release = limits.enter(id, op);
+      res.once("close", release);
+      if (op === "chat")
+        res.locals.chatDeadline = (turnId: string) =>
+          limits.chatDeadline(id, turnId);
+      res.locals.sarvam = bindUpstream(
+        config,
+        limits,
+        op,
+        res,
+        options.send,
+        options.deadlineMs,
+      );
+      next();
+    };
+  }
+  const json = express.json({ limit: "16kb", inflate: false });
+  app.post("/api/v1/chat", protect("chat"), json, chatRoute(now));
+  app.post("/api/v1/transcribe", protect("transcribe"), upload, transcribe);
+  if (options.speak)
+    app.post("/api/v1/speak", protect("speak"), json, options.speak);
+  app.use(() => {
+    throw new GatewayError("VALIDATION");
+  });
+  app.use(handleError);
+  return app;
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const config = readConfig();
+  // Terminate HTTPS at the trusted local reverse proxy.
+  const server = createApp(config).listen(config.port, "127.0.0.1");
+  server.requestTimeout = 30000;
+  server.headersTimeout = 10000;
+}

@@ -47,8 +47,17 @@ Thumbs.db
 # Node.js dependencies
 node_modules/
 
-# Codex session files
+# Local sessions and private test reports
 codex-session-*
+codex-sessions/
+codex-sessions.*
+.codex/sessions/
+private-test-output*/
+private-test-output*.json*
+test-results/
+sarvam-test-history*.json*
+sarvam-test-report*.json*
+live-test-report*.json*
 
 # UI design references and previews
 mobile/stitch_liquid_glass_expense_tracker/
@@ -64,3 +73,6 @@ zero state
 /mobile/assets/pubspec.lock
 
 *.md
+!/proxy/README.md
+!/proxy/.env.example
+/proxy/dist/
