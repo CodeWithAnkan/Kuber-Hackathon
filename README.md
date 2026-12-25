@@ -19,9 +19,10 @@ Ankan built the authenticated gateway, integrated Sarvam 105B and Saaras v4, def
 | Sarvam 105B · live | 3 successful calls, 2 tool requests, 1 final answer | [Follow the conversation](#sarvam-105b-savings-walkthrough) |
 | Savings arithmetic · local Dart | 4 category cuts, 9 of 9 amounts matched, no fallback | [Check the numbers](#how-the-four-cuts-add-up) |
 | Saaras v4 · live | 5.825 seconds of English speech, HTTP 200, transcript matched | [Inspect the speech test](#saaras-v4-speech-to-text) |
-| Gateway and Flutter · offline | 32 gateway tests and 10 Flutter assistant tests passed | [Run the checks](#run-the-assistant-checks) |
+| Hindi and Bengali · live | 4 transcriptions, 14 verified conversations, all 8 tools in each language | [See multilingual results](#hindi-and-bengali) |
+| Gateway and Flutter · offline | 52 gateway tests and 23 Flutter assistant tests passed | [Run the checks](#run-the-assistant-checks) |
 
-**Scope.** The two live tests ran separately with synthetic inputs. The savings test used an authenticated gateway and a Dart test bridge. It explicitly named the two tools. The Flutter assistant is off by default. The full voice-to-plan experience and unprompted tool selection still need end-to-end testing.
+The English savings walkthrough explicitly named two tools. The Hindi and Bengali checks used natural requests with synthetic inputs through the local authenticated gateway. The Flutter assistant is off by default. The in-app flow still needs integration and device testing.
 
 [Architecture](#architecture) · [All eight tools](#financial-tools) · [Daily progress](#daily-progress)
 
@@ -182,7 +183,22 @@ The [mocked transcription test](proxy/test/transcribe.test.ts) sends a 25-second
 | Audio over 25 seconds or multipart body over 2 MiB | HTTP 413 before contacting Sarvam |
 | Provider returns an invalid language probability | HTTP 502 |
 
-The route accepts `en-IN`, `hi-IN`, `bn-IN` and `unknown` for automatic language detection. Bengali response mapping was exercised with a mock. Hindi, Bengali and Hinglish still require live end-to-end checks.
+The route accepts `en-IN`, `hi-IN`, `bn-IN` and `unknown` for automatic language detection. Hinglish still needs a live check.
+
+### Hindi and Bengali
+
+The [Flutter transport](mobile/lib/assistant/assistant_transport.dart) returns editable text. Chat is a separate request after review. The gateway converts Devanagari and Bengali digits to ASCII for the model while preserving the original transcript. The reply language is selected independently of speech detection.
+
+| Synthetic check | हिन्दी · hi-IN | বাংলা · bn-IN |
+| --- | --- | --- |
+| Saaras v4 with explicit language and automatic detection | 2/2 correct language | 2/2 correct language |
+| Two expenses from the transcript | Tea ₹25.50, bus ₹40.00 | Tea ₹25.50, bus ₹40.00 |
+| Savings target in local digits | ₹१०,००० | ₹১০,০০০ |
+| Dart projection on ₹32,400 spent | ₹22,400 projected, ₹0 shortfall | ₹22,400 projected, ₹0 shortfall |
+| 105B tool selection across seven conversations | 8/8 tools | 8/8 tools |
+| Final replies unchanged / replaced by checked recap | 5 / 2 | 5 / 2 |
+
+Four initial requests prompted 105B to ask for clarification. The revised prompt supplies India’s date and the last completed month, and makes the vendor optional. In the final run, all 14 conversations returned the expected figures. Kuber used its localized recap for the Hindi monthly summary, both budget answers and the Bengali savings answer. These checks used synthetic audio and approved sample totals. No expenses were saved.
 
 </details>
 
@@ -209,7 +225,7 @@ flowchart LR
 ### On the device
 
 - The [Personal Ledger](mobile/lib/ledger.dart) owns transactions and the existing atomic `spendItems` write path. The assistant has no access to Family data.
-- The [assistant contracts](mobile/lib/assistant/) define messages, consent, tool arguments, expense drafts and an [interface for network requests](mobile/lib/assistant/assistant_transport.dart). The mobile flow requires separate consent for audio, text and financial summaries. Only approved aggregates may leave the device. Raw ledger rows stay local.
+- The [assistant contracts](mobile/lib/assistant/) define messages, consent, tool arguments and expense drafts. The [HTTP transport](mobile/lib/assistant/assistant_transport.dart) sends authenticated requests to the gateway. The mobile flow requires separate consent for audio, text and financial summaries. Only approved aggregates may leave the device. Raw ledger rows stay local.
 - The [savings calculator](mobile/lib/assistant/savings_calculator.dart) uses integer paise. It checks each proposed cut against eligible spending from the last completed month. Eligible categories are dining, entertainment, shopping and subscriptions. A category can appear only once.
 - [Projected spending and shortfall](mobile/lib/assistant/assistant_models.dart) are calculated locally. Projected spending is the baseline minus valid cuts. If the cuts fall short of the target, the difference is the shortfall. Otherwise the shortfall is zero. Projections never change the ledger.
 
@@ -242,7 +258,7 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 
 The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). Each developer uses their own single-use access code. Only the SHA-256 hashes and provider key belong in Render's environment. Codes and session tokens stay out of Flutter build flags, assets and Git.
 
-From `mobile/`, launch with the public settings below. The assistant defaults to off. The app still needs the Flutter controller, runtime code entry and HTTP transport to use these settings.
+From `mobile/`, launch with the public settings below. The assistant defaults to off. The app still needs the Flutter controller and runtime code entry connected to the HTTP transport.
 
 ```sh
 flutter run --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com
@@ -292,6 +308,6 @@ See the [gateway setup guide](proxy/README.md) for configuration, HTTPS and the 
 ### Day 1 · 25 December 2026
 
 - **Completed** — Authenticated gateway, eight tool contracts, live English savings and transcription checks, and local savings validation.
-- **Verified offline** — 32 gateway tests and 10 Flutter assistant tests passed. TypeScript and targeted Flutter analysis passed. Hindi and Bengali savings recaps were checked offline.
+- **Verified offline** — 52 gateway tests and 238 Flutter tests passed, including 23 assistant tests. TypeScript and Flutter analysis passed.
 
-**Still pending** — Connect the Flutter client, controller and tool dispatcher, add consent and expense confirmation screens, and integrate voice playback. Test tool selection without naming the tools and verify multilingual conversations end to end.
+**Still pending** — Connect the controller, language picker and local tool dispatcher, add consent and expense confirmation screens, and integrate voice playback. Verify the complete multilingual flow on a device.

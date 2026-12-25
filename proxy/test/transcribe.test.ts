@@ -59,6 +59,30 @@ test("Saaras v4 uses fixed multipart parameters and supports null or optional me
   assert.equal(bn.body.languageProbability, 0.98);
   assert.equal(bn.body.languageCode, "bn-IN");
 });
+for (const [language, text] of [
+  ["hi-IN", "आज चाय पर २५ रुपये खर्च किए।"],
+  ["bn-IN", "আজ চায়ে ২৫ টাকা খরচ করেছি।"],
+] as const) {
+  test(
+    language + " preserves native transcript in explicit and automatic modes",
+    async () => {
+      for (const selected of [language, "unknown"]) {
+        const submit = await setup(async (_, init) => {
+          const form = init?.body as FormData;
+          assert.equal(form.get("language_code"), selected);
+          assert.equal(form.get("mode"), "transcribe");
+          assert.equal(form.get("model"), "saaras:v4");
+          return Response.json({ transcript: text, language_code: language });
+        });
+        const r = await submit(wav(), selected).expect(200);
+        assert.equal(r.body.transcript, text);
+        assert.equal(r.body.languageCode, language);
+        assert.equal(r.body.languageProbability, undefined);
+      }
+    },
+  );
+}
+
 test("rejects invalid MIME, truncated chunks, stereo, bad language, duration and size", async () => {
   let calls = 0;
   const submit = await setup(async () => {

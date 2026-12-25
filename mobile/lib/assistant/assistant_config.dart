@@ -1,3 +1,21 @@
+/// The app selects a reply language independently of speech detection.
+enum AssistantLanguage {
+  english('en-IN', 'English'),
+  hindi('hi-IN', 'हिन्दी'),
+  bengali('bn-IN', 'বাংলা');
+
+  const AssistantLanguage(this.code, this.label);
+  final String code, label;
+  static const detectSpeech = 'unknown';
+
+  static AssistantLanguage? fromCode(String? code) {
+    for (final language in values) {
+      if (language.code == code) return language;
+    }
+    return null;
+  }
+}
+
 final class AssistantConfig {
   const AssistantConfig._(this.origin);
   final Uri origin;

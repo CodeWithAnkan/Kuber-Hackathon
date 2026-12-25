@@ -21,7 +21,7 @@ Work began 24 December 2026 IST. The independent repository `CodeWithAnkan/Kuber
 | Completed | Diagnose the 700-token failure | The JSON null request reached get_category_breakdown, then ended at 700 tokens without text or a tool call. The gateway rejected the truncation. |
 | Completed | Verify V2 reasoning setting | 14 focused tests passed. With `"none"`, both tool calls completed. The probe rejected the second call because 105B supplied the projected spending of ₹22,400 as the requested reduction. |
 | Completed | Clarify the reduction target | Defined targetPaise as the requested reduction. The live English test returned get_category_breakdown, propose_savings and a visible stop answer. All three requests returned 200. The Dart projection and reply agree on ₹10,000 in cuts, ₹22,400 projected spending and ₹0 shortfall. Five of six approved calls used. All 25 gateway tests, typecheck, build and formatting passed. |
-| Pending | Unprompted tool selection and language coverage | The synthetic English question named both tools. Verify natural requests and Hindi, Hinglish and Bengali tool selection separately when approved. |
+| Pending | Remaining language coverage | The original English savings question named both tools. Hindi and Bengali checks are recorded below. Hinglish and in-app verification remain pending. |
 | Completed | Temporary development HTTPS endpoint | Verified 24 Dec 2026 via Cloudflare Quick Tunnel. Health 200, anonymous chat 401, session 200, revoke 204, revoked token 401. Two-hour lifetime, first scheduled end 17:20 IST. A fresh tunnel from the verified build passed the same checks with scheduled expiry at 18:52 IST on 24 Dec. |
 
 ## Migration cleanup, 25 December 2026
@@ -43,3 +43,14 @@ Work began 24 December 2026 IST. The independent repository `CodeWithAnkan/Kuber
 - Completed the public Flutter configuration and separate-code authentication checks. All 46 gateway tests and 11 assistant tests passed. The four transport tests also passed with both explicit Render and custom origins. Flutter analysis of lib and test found no issues.
 - Completed live HTTPS verification after raising the zero daily caps. The gateway issued a 900-second session, returned the expected English transcript, requested `get_month_summary` and returned the correct synthetic November figures. Revocation returned 204 and the revoked token received 401. The gateway response does not identify whether a recap was corrected.
 - Blocked speech synthesis. The deployed speak endpoint returned 400 with and without authorization. Ayush's Bulbul implementation is required before registration and live WAV verification.
+
+## Hindi and Bengali verification, 25 December 2026
+
+| Status | Task | Evidence or dependency |
+|---|---|---|
+| Completed | Mobile HTTP transport and language selection contract | Flutter analysis clean. 23 assistant tests passed within 238 full-suite passes. Two additional offline replays reconstructed mobile responses using synthetic live results and WAV fixtures. |
+| Completed | Speech input | Generated two synthetic audio fixtures. Four live Saaras v4 requests through the local gateway returned HTTP 200. Explicit selection and automatic detection preserved both amounts and identified both languages. Hindi had a minor wording difference. |
+| Completed | Financial chat | Four initial 105B requests asked for clarification. Supplied known dates and clarified optional vendor rules. The next 30 calls across 14 conversations selected all eight tools in each language. Ten final replies were unchanged. Four used checked recaps. Both ₹10,000 plans projected ₹22,400 spending and zero shortfall. |
+| Completed | Gateway checks | 52 tests passed. Build, typecheck and formatting passed. The new gateway changes were tested locally with synthetic data and live Sarvam APIs. Render was unchanged. |
+| Pending | Device finance integration | Ankan's local dispatcher and confirmed draft save are scheduled separately. No ledger writes were tested through the mobile assistant. |
+| Blocked | In-app language selection and voice playback | Ayush owns the controller, consent, picker, recording, review and playback. Generating synthetic audio fixtures did not exercise the production speak route. |

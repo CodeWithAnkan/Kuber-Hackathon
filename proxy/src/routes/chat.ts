@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express";
 import { chatRequest, checkHistory, parseReply } from "../schemas.js";
 import { dateInIndia, tools } from "../tools.js";
-import { systemPrompt } from "../prompt.js";
+import { modelText, systemPrompt } from "../prompt.js";
 import { upstreamFor } from "../sarvam.js";
 import { financialRecap } from "../financial-recap.js";
 
@@ -12,7 +12,10 @@ export function chatRoute(now: () => number): RequestHandler {
     const history = checkHistory(messages, today);
     const recaps: ReturnType<typeof financialRecap>[] = [];
     const upstreamMessages = messages.map((message) => {
-      if (message.role === "user") recaps.length = 0;
+      if (message.role === "user") {
+        recaps.length = 0;
+        return { ...message, content: modelText(message.content) };
+      }
       if (message.role !== "tool") return message;
       const result = history.approved.get(message.tool_call_id);
       // A denial cannot select a previous answer. A completed savings plan
