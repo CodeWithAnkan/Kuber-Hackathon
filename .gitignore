@@ -79,3 +79,4 @@ zero state
 # Proxy configuration and build
 !/proxy/.env.example
 /proxy/dist/
+/proxy/node_modules/
