@@ -2,6 +2,12 @@
 
 Use Node 22.20 or newer. From this directory run `npm ci`, `npm run typecheck`, `npm test` and `npm audit`. The test script compiles the TypeScript before running Node tests. Tests inject a synthetic upstream. Run the Dart fixture tests from the adjacent mobile directory.
 
+## Shared Render gateway
+
+Use `https://kuber-assistant-gateway.onrender.com` as the public origin. A root `.env` is unnecessary. Each developer supplies their own original code at session redemption. Use a fresh code for each session on a running instance. Keep the Sarvam key and comma-separated SHA-256 hashes in Render's server environment.
+
+Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT_LIMIT` or `DAILY_TTS_LIMIT` blocks that operation before a provider request. A depleted gateway quota and an upstream 402 both produce `QUOTA_EXHAUSTED`. Check the deployed limits and provider usage before retrying. A chat exchange with one tool and a final answer needs two available chat requests.
+
 ## Local operation
 
 1. Supply server environment variables using a private process environment or secret manager. The example file lists names and illustrative request caps. The process reads its environment at startup.

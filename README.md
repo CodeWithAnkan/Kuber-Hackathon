@@ -240,13 +240,24 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 
 ### Access controls
 
-The Day 1 HTTPS check used a temporary development endpoint. These are the observed results in order. The endpoint and credentials are private.
+The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). Each developer uses their own single-use access code. Only the SHA-256 hashes and provider key belong in Render's environment. Codes and session tokens stay out of Flutter build flags, assets and Git.
+
+From `mobile/`, launch with the public settings below. The assistant defaults to off. The app still needs the Flutter controller, runtime code entry and HTTP transport to use these settings.
+
+```sh
+flutter run --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com
+```
+
+Redeeming a code creates a 15-minute session. Revoking the session or letting it expire leaves the code consumed on that gateway instance. The following checks ran against Render on 25 December 2026 using synthetic inputs.
 
 | Request | Expected protection | Observed HTTP |
 | --- | --- | ---: |
 | Health check | Public availability check | 200 |
 | Chat without a token | Deny access | 401 |
 | Redeem a valid single-use code | Issue a scoped session | 200 |
+| English transcription | Match the normalized reference transcript | 200 |
+| Monthly summary | Request the correct tool and return all four expected amounts | 200 / 200 |
+| Speech synthesis | Blocked pending Bulbul handler registration | 400 |
 | Revoke the session | Invalidate the token | 204 |
 | Reuse the revoked token | Deny access | 401 |
 
