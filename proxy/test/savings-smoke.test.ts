@@ -63,7 +63,9 @@ test("local report saves the latest synthetic exchange with private fields exclu
       assert.equal(payload.reasoning_effort, "none");
       if (replies.length === 1) {
         const result = JSON.parse(payload.messages.at(-1).content);
-        assert.equal(result.shortfallPaise, 600000);
+        assert.equal(result.unit, "rupees");
+        assert.equal(result.amounts.Shortfall, "₹6,000.00");
+        assert.equal(payload.tool_choice, "none");
       }
       return replies.shift()!;
     },
@@ -90,10 +92,10 @@ test("local report saves the latest synthetic exchange with private fields exclu
     name: "propose_savings",
     arguments: { month, targetPaise: 1000000, cuts },
   });
-  assert.deepEqual(run.calls[2]?.reply, {
-    finishReason: "stop",
-    text: "\u20b96,000 short",
-  });
+  const last = run.calls[2]!;
+  assert.equal(last.presentation, "corrected");
+  assert.equal(last.reply?.finishReason, "stop");
+  assert.match(last.reply.text, /Shortfall ₹6,000\.00/);
   const directory = mkdtempSync(join(tmpdir(), "kuber-report-"));
   const file = join(directory, "live-test-report.json");
   t.after(() => {
@@ -109,6 +111,52 @@ test("local report saves the latest synthetic exchange with private fields exclu
     stored,
     /old-run|messages|excluded|reasoning_content|api-subscription-key|Bearer |accessToken/,
   );
+});
+
+test("report distinguishes a valid 105B recap from a corrected reply", async () => {
+  let calls = 0;
+  const cuts = [{ category: "shopping", proposedReductionPaise: 100001 }];
+  const run = await savingsRun(
+    randomUUID(),
+    async (_, init) => {
+      const last = JSON.parse(String(init?.body)).messages.at(-1);
+      calls++;
+      if (calls === 1) return tool("get_category_breakdown");
+      const result = JSON.parse(last.content);
+      if (calls === 2) {
+        assert.equal(result.amountUnit, "paise");
+        assert.equal(result.spentPaise, 3240000);
+        return tool("propose_savings", { targetPaise: 1000000, cuts });
+      }
+      const lines = Object.entries(result.amounts).map(
+        ([label, value]) => label + " " + value,
+      );
+      return Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: [result.title, ...lines.reverse()].join("\n"),
+            },
+          },
+        ],
+      });
+    },
+    () => ({
+      baselinePaise: 3240000,
+      targetPaise: 1000000,
+      cuts,
+      potentialReductionPaise: 100001,
+      projectedSpendPaise: 3139999,
+      shortfallPaise: 899999,
+      feasible: false,
+    }),
+  );
+  assert.equal(calls, 3);
+  assert.equal(run.outcome, "answered");
+  assert.equal(run.calls[2]?.presentation, "model");
+  assert.match(JSON.stringify(run.calls[2]?.reply), /Shortfall ₹8,999\.99/);
 });
 
 test("synthetic probe stops at provider failure without retaining error body or retrying", async () => {

@@ -30,3 +30,10 @@ Work began 24 December 2026 IST. The independent repository `CodeWithAnkan/Kuber
 - Updated the workspace and branch references. Verified Git exclusions for session records and private reports.
 - Node 22.20.0 offline install, typecheck, build and formatting checks passed. All 25 gateway tests passed, including the five probe tests. The cleanup used mocked providers throughout.
 - Updated the synthetic probe to write the latest redacted run to the ignored `proxy/build/live-test-report.json`. All 25 offline gateway tests passed again, including the file replacement and redaction check.
+
+## Savings retest, 25 December 2026
+
+- Completed the authenticated HTTPS retest. Saaras matched the synthetic transcript. The 105B tool calls and Dart projection were correct, but the answer labeled eight paise amounts as rupees.
+- Completed local snapshot checks. All 10 Flutter assistant tests passed and assistant analysis was clean.
+- Completed the savings recap safeguards. TypeScript checks, formatting and all 32 offline gateway tests passed. The gateway checks each labeled rupee amount against the approved local result and can render the same figures deterministically.
+- Completed one live English 105B conversation through the rebuilt local gateway. All three requests returned 200 with `reasoning_effort` set to `"none"`. All nine displayed amounts matched the Dart calculation, including ₹22,400.00 projected spending and ₹0.00 shortfall. The original model response passed validation. Hindi and Bengali recaps were tested offline only.

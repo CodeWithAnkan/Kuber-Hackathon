@@ -44,4 +44,31 @@ void main() {
     }
     expect(() => calculate(1, [cuts.first, cuts.first]), throwsArgumentError);
   });
+  test('eligible totals must fit one exact, serializable baseline', () {
+    SavingsPlan plan(int baseline, Map<String, int> eligible) => projectSavings(
+      baselinePaise: baseline,
+      targetPaise: 102,
+      eligiblePaise: eligible,
+      cuts: [cut('shopping', 101)],
+    );
+    final exact = plan(150, {'shopping': 101, 'dining': 49});
+    expect(exact.projectedSpendPaise, 49);
+    expect(exact.shortfallPaise, 1);
+    expect(
+      () => plan(150, {'shopping': 101, 'dining': 50}),
+      throwsArgumentError,
+    );
+    expect(
+      () => plan(150, {'shopping': 101, 'health': 1}),
+      throwsArgumentError,
+    );
+    expect(
+      () => plan(150, {'shopping': 101, 'dining': -1}),
+      throwsArgumentError,
+    );
+    expect(
+      () => plan(9007199254740992, {'shopping': 101}),
+      throwsArgumentError,
+    );
+  });
 }

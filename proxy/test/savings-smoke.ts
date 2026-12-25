@@ -75,6 +75,7 @@ const requestSettings = z.object({
 });
 
 type Exchange = {
+  presentation?: "model" | "corrected";
   request?: z.infer<typeof requestSettings> & { priorExchanges: number };
   reply?:
     | { finishReason: "stop"; text: string }
@@ -93,7 +94,12 @@ type Exchange = {
 
 // Inspect only bytes consumed by the gateway. Never keep rejected content,
 // arbitrary arguments, identifiers, error bodies or hidden reasoning.
-function inspectCompletion(response: Response, call: Exchange, today: string) {
+function inspectCompletion(
+  response: Response,
+  call: Exchange,
+  today: string,
+  observeText: (text: string) => void,
+) {
   if (!response.ok || !response.body) return response;
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -114,6 +120,8 @@ function inspectCompletion(response: Response, call: Exchange, today: string) {
         const tools = choice?.message?.tool_calls;
         const fn = tools?.[0]?.function;
         const finish = choice?.finish_reason;
+        if (finish === "stop" && typeof content === "string")
+          observeText(content);
         let validArguments = false;
         if (fn) {
           try {
@@ -171,6 +179,7 @@ export async function savingsRun(
     period: { start: month + "-01", endExclusive, asOf: today },
   };
   const calls: Exchange[] = [];
+  let providerText: string | undefined;
   const app = createApp(
     { ...config, apiKey, daily: { chat: 4, transcribe: 0, speak: 0 } },
     {
@@ -183,7 +192,9 @@ export async function savingsRun(
         };
         const response = await send(url, init);
         call.providerStatus = response.status;
-        return inspectCompletion(response, call, today);
+        return inspectCompletion(response, call, today, (text) => {
+          providerText = text;
+        });
       },
     },
   );
@@ -224,6 +235,8 @@ export async function savingsRun(
     const tool = assistantMessage.tool_calls?.[0];
     if (!tool) {
       if (assistantMessage.content) {
+        call.presentation =
+          providerText === assistantMessage.content ? "model" : "corrected";
         call.reply = { finishReason: "stop", text: assistantMessage.content };
       }
       outcome = projection ? "answered" : "missing_projection";
@@ -307,7 +320,7 @@ async function main() {
   calculate([]);
   const run = await savingsRun(key, fetch);
   const reportPath = writeReport(run);
-  console.log(run.outcome, reportPath);
+  console.log(run.outcome, run.calls.at(-1)?.presentation, reportPath);
   if (run.outcome !== "answered") process.exitCode = 1;
 }
 if (

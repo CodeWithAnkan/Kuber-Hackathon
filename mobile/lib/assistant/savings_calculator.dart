@@ -9,8 +9,22 @@ SavingsPlan projectSavings({
   required Map<String, int> eligiblePaise,
   required Iterable<SavingsCut> cuts,
 }) {
-  if (targetPaise <= 0 || targetPaise > maxPaise || baselinePaise <= 0)
+  if (targetPaise <= 0 ||
+      targetPaise > maxPaise ||
+      baselinePaise <= 0 ||
+      baselinePaise > 9007199254740991) {
     throw ArgumentError('Missing baseline or invalid target');
+  }
+  // A category can only contribute once to the approved monthly total.
+  var unallocated = baselinePaise;
+  for (final entry in eligiblePaise.entries) {
+    if (!discretionaryCategories.contains(entry.key) ||
+        entry.value < 0 ||
+        entry.value > unallocated) {
+      throw ArgumentError('Inconsistent eligible spending');
+    }
+    unallocated -= entry.value;
+  }
   final seen = <String>{};
   final plan = SavingsPlan(baselinePaise, targetPaise, cuts);
   for (final cut in plan.cuts) {
@@ -18,7 +32,6 @@ SavingsPlan projectSavings({
     if (!discretionaryCategories.contains(cut.category) ||
         !seen.add(cut.category) ||
         available == null ||
-        available > baselinePaise ||
         cut.proposedReductionPaise < 0 ||
         cut.proposedReductionPaise > maxPaise ||
         cut.proposedReductionPaise > available) {

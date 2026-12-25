@@ -23,4 +23,4 @@ The [Day 1 checklist](../docs/hackathon/day-1.md) summarizes the original result
 
 The savings probe runs only with explicit approval. From `proxy/`, build with `npm run build`, then run `node --env-file=.env dist/test/savings-smoke.js --live-synthetic` once. Use a native Dart executable on PATH or set `DART_EXE` to its absolute path. The probe needs the mobile package configuration. It starts an isolated gateway with its own quota of up to four paid chat calls, even when ordinary server quotas are zero. It stops on failure without retrying.
 
-The synthetic prompt names both tools. An `answered` outcome indicates a visible reply after a local projection. Numeric accuracy requires a separate comparison with the local calculation.
+The synthetic prompt names both tools. An `answered` outcome indicates a visible reply after a local projection. The final call's `presentation` field identifies whether the model's recap passed validation (`model`) or the gateway supplied the deterministic recap (`corrected`). Compare the rupee amounts with the preceding tool result in integer paise.

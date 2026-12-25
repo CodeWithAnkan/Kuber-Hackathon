@@ -4,6 +4,7 @@ import {
   names,
   categories,
   discretionary,
+  amount,
   validateArgs,
   type ToolName,
 } from "./tools.js";
@@ -62,7 +63,7 @@ const personal = {
   currency: z.literal("INR"),
 };
 const aggregate = { ...personal, period };
-const results: Record<ToolName, z.ZodType> = {
+const results = {
   get_month_summary: z.strictObject({
     ...aggregate,
     ...totals,
@@ -117,8 +118,8 @@ const results: Record<ToolName, z.ZodType> = {
   propose_expenses: z.strictObject({ status: z.literal("draft_ready") }),
   propose_savings: z.strictObject({
     ...aggregate,
-    baselinePaise: nonnegative,
-    targetPaise: nonnegative,
+    baselinePaise: z.int().positive(),
+    targetPaise: amount,
     potentialReductionPaise: nonnegative,
     projectedSpendPaise: nonnegative,
     shortfallPaise: nonnegative,
@@ -132,7 +133,40 @@ const results: Record<ToolName, z.ZodType> = {
       )
       .max(4),
   }),
-};
+} satisfies Record<ToolName, z.ZodType>;
+export type SavingsResult = z.infer<typeof results.propose_savings>;
+
+// Reject contradictory snapshots. The device supplies every financial figure.
+function checkSavings(
+  plan: SavingsResult,
+  args: ReturnType<typeof validateArgs>,
+  today: string,
+) {
+  if (
+    !("targetPaise" in args) ||
+    args.targetPaise !== plan.targetPaise ||
+    plan.period.start !== args.month + "-01" ||
+    plan.period.endExclusive !== today.slice(0, 7) + "-01" ||
+    plan.period.asOf < plan.period.endExclusive ||
+    plan.period.asOf > today ||
+    new Set(plan.cuts.map((c) => c.category)).size !== plan.cuts.length
+  )
+    throw Error();
+  let remaining = plan.potentialReductionPaise;
+  for (const cut of plan.cuts) {
+    if (cut.proposedReductionPaise > remaining) throw Error();
+    remaining -= cut.proposedReductionPaise;
+  }
+  if (
+    remaining !== 0 ||
+    plan.baselinePaise - plan.potentialReductionPaise !==
+      plan.projectedSpendPaise ||
+    plan.shortfallPaise !==
+      Math.max(0, plan.targetPaise - plan.potentialReductionPaise) ||
+    plan.feasible !== (plan.shortfallPaise === 0)
+  )
+    throw Error();
+}
 const denied = z.strictObject({ status: z.literal("denied") });
 type Call = z.infer<typeof call>;
 export function checkHistory(
@@ -141,7 +175,11 @@ export function checkHistory(
 ) {
   const ids = new Set<string>();
   const signatures = new Set<string>();
-  const pending = new Map<string, ToolName>();
+  const pending = new Map<
+    string,
+    { name: ToolName; args: ReturnType<typeof validateArgs> }
+  >();
+  let savings: SavingsResult | undefined;
   let rounds = 0;
   function add(c: Call) {
     const args = validateArgs(c.function.name, c.function.arguments, today);
@@ -149,16 +187,23 @@ export function checkHistory(
     if (ids.has(c.id) || signatures.has(signature)) throw Error();
     ids.add(c.id);
     signatures.add(signature);
-    pending.set(c.id, c.function.name);
+    pending.set(c.id, { name: c.function.name, args });
   }
   try {
     let previous = "";
     for (const message of messages) {
+      // Only the terminal approved tool result can supply the current recap.
+      savings = undefined;
       if (message.role === "tool") {
-        const name = pending.get(message.tool_call_id);
-        if (!name) throw Error();
+        const request = pending.get(message.tool_call_id);
+        if (!request) throw Error();
         const payload = JSON.parse(message.content);
-        if (!denied.safeParse(payload).success) results[name].parse(payload);
+        if (!denied.safeParse(payload).success) {
+          if (request.name === "propose_savings") {
+            savings = results.propose_savings.parse(payload);
+            checkSavings(savings, request.args, today);
+          } else results[request.name].parse(payload);
+        }
         pending.delete(message.tool_call_id);
       } else {
         if (pending.size) throw Error();
@@ -193,9 +238,11 @@ export function checkHistory(
   } catch {
     throw new GatewayError("VALIDATION");
   }
-  const final = rounds === 3 || ids.size === 5 || messages.length > 14;
+  const final =
+    !!savings || rounds === 3 || ids.size === 5 || messages.length > 14;
   return {
     final,
+    savings,
     accept(c: Call) {
       if (final || ids.size >= 5) throw Error();
       add(c);
