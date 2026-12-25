@@ -10,6 +10,7 @@ import {
 } from "./tools.js";
 
 export const language = z.enum(["en-IN", "hi-IN", "bn-IN"]);
+export type Language = z.infer<typeof language>;
 export const speechRequest = z.strictObject({
   text: z.string().trim().min(1).max(1000),
   language,

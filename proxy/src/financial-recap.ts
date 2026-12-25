@@ -1,8 +1,7 @@
 import { hundredths, recap, rupees } from "./recap.js";
 import { savingsRecap } from "./savings.js";
-import type { ApprovedResult } from "./schemas.js";
+import type { ApprovedResult, Language } from "./schemas.js";
 
-type Language = "en-IN" | "hi-IN" | "bn-IN";
 const languages = { "en-IN": 0, "hi-IN": 1, "bn-IN": 2 } as const;
 
 const categoryLabels = {
