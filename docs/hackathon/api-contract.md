@@ -2,13 +2,13 @@
 
 Review `feature/sarvam-ai-integration-ankan` in [Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon) for the gateway, shared Flutter interfaces and all eight tool definitions. The [Day 1 checklist](day-1.md) records completed checks and pending integrations.
 
-Ask Ankan privately for the active development HTTPS URL and your own single-use access code. The temporary tunnel runs for up to two hours after launch and each session lasts 15 minutes. Keep live credentials out of the repository. The development gateway has TTS disabled until the Bulbul route is integrated and enabled.
+Both developers use `https://kuber-assistant-gateway.onrender.com`. Each developer redeems a different original code privately at runtime. Render receives the comma-separated SHA-256 hashes through `DEMO_ACCESS_CODE_HASHES` and holds the Sarvam key. Each code works once per running gateway instance and issues a 15-minute session. Expiration and revocation do not make that code reusable. The gateway has TTS disabled until the Bulbul route is integrated and enabled.
 
-The Flutter controller implements consent, orchestration, cancellation, credential storage and playback. Use the shared definitions in `mobile/lib/assistant/`. The fake in `mobile/test/assistant/assistant_transport_test.dart` shows all six transport methods and uses synthetic values. The production mobile HTTP implementation and local dispatcher follow the Day 1 interfaces.
+The planned Flutter controller owns consent, orchestration, cancellation, credential storage and playback. Use the shared definitions in `mobile/lib/assistant/`. The fake in `mobile/test/assistant/assistant_transport_test.dart` shows all six transport methods and uses synthetic values. The production mobile HTTP implementation and local dispatcher are pending.
 
 ## Mobile sequence
 
-- Resolve `AssistantConfig.resolve(enabled: optedIn)` with a non-secret HTTPS origin supplied through AI_PROXY_URL. An unavailable config disables all AI requests.
+- The public build settings are `KUBER_AI_ENABLED` (off by default) and `AI_PROXY_URL` (defaults to Render). Gate assistant use on both feature availability and runtime consent. An unavailable config disables all AI requests. Never supply secrets through build defines.
 - Call `redeemSession(accessCode)` and keep the returned session in secure storage. On disable, cancel active work, revoke and clear local credentials even if the network fails.
 - Obtain audio consent and call `transcribe(VoiceClip(bytes), language)`. Display the editable transcript. Language probability describes detection only. Send reviewed text after explicit Send. Warn about identifiers before capture and redact sensitive text before submission.
 - Give each turn a fresh opaque ID and reuse it for each continuation. Start a 75-second timer on submission. Abort via `cancel()` and discard stale results. Allow at most three tool rounds and five calls. Stop on malformed, duplicate or over-budget requests. Keep paired history within 16 messages and the 16 KiB JSON request limit.

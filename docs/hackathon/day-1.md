@@ -37,3 +37,9 @@ Work began 24 December 2026 IST. The independent repository `CodeWithAnkan/Kuber
 - Completed local snapshot checks. All 10 Flutter assistant tests passed and assistant analysis was clean.
 - Completed the savings recap safeguards. TypeScript checks, formatting and all 32 offline gateway tests passed. The gateway checks each labeled rupee amount against the approved local result and can render the same figures deterministically.
 - Completed one live English 105B conversation through the rebuilt local gateway. All three requests returned 200 with `reasoning_effort` set to `"none"`. All nine displayed amounts matched the Dart calculation, including ₹22,400.00 projected spending and ₹0.00 shortfall. The original model response passed validation. Hindi and Bengali recaps were tested offline only.
+
+## Render verification, 25 December 2026
+
+- Completed the public Flutter configuration and separate-code authentication checks. All 46 gateway tests and 11 assistant tests passed. The four transport tests also passed with both explicit Render and custom origins. Flutter analysis of lib and test found no issues.
+- Completed live HTTPS verification after raising the zero daily caps. The gateway issued a 900-second session, returned the expected English transcript, requested `get_month_summary` and returned the correct synthetic November figures. Revocation returned 204 and the revoked token received 401. The gateway response does not identify whether a recap was corrected.
+- Blocked speech synthesis. The deployed speak endpoint returned 400 with and without authorization. Ayush's Bulbul implementation is required before registration and live WAV verification.
