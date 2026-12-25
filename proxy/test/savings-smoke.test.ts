@@ -62,9 +62,7 @@ test("local report saves the latest synthetic exchange with private fields exclu
       const payload = JSON.parse(String(init?.body));
       assert.equal(payload.reasoning_effort, "none");
       if (replies.length === 1) {
-        const result = JSON.parse(payload.messages.at(-1).content);
-        assert.equal(result.unit, "rupees");
-        assert.equal(result.amounts.Shortfall, "₹6,000.00");
+        assert.match(payload.messages.at(-1).content, /Shortfall ₹6,000\.00$/);
         assert.equal(payload.tool_choice, "none");
       }
       return replies.shift()!;
@@ -122,22 +120,20 @@ test("report distinguishes a valid 105B recap from a corrected reply", async () 
       const last = JSON.parse(String(init?.body)).messages.at(-1);
       calls++;
       if (calls === 1) return tool("get_category_breakdown");
-      const result = JSON.parse(last.content);
       if (calls === 2) {
-        assert.equal(result.amountUnit, "paise");
-        assert.equal(result.spentPaise, 3240000);
+        assert.match(last.content, /Spent ₹32,400\.00/);
+        assert.match(last.content, /Dining ₹6,500\.00/);
+        assert.doesNotMatch(last.content, /Paise|3240000/);
         return tool("propose_savings", { targetPaise: 1000000, cuts });
       }
-      const lines = Object.entries(result.amounts).map(
-        ([label, value]) => label + " " + value,
-      );
+      const [title, ...lines] = last.content.split("\n");
       return Response.json({
         choices: [
           {
             finish_reason: "stop",
             message: {
               role: "assistant",
-              content: [result.title, ...lines.reverse()].join("\n"),
+              content: [title, ...lines.reverse()].join("\n"),
             },
           },
         ],

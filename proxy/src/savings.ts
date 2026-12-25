@@ -1,3 +1,4 @@
+import { recap, rupees } from "./recap.js";
 import type { SavingsResult } from "./schemas.js";
 
 const labels = {
@@ -39,29 +40,16 @@ const labels = {
   },
 };
 
-const indianDigits = new Intl.NumberFormat("en-IN");
-
-// String split keeps even the largest validated integer exact to the last paisa.
-function rupees(paise: number) {
-  const digits = String(paise).padStart(3, "0");
-  return (
-    "₹" +
-    indianDigits.format(BigInt(digits.slice(0, -2))) +
-    "." +
-    digits.slice(-2)
-  );
-}
-
 export function savingsRecap(
   plan: SavingsResult,
   language: keyof typeof labels,
 ) {
   const wording = labels[language];
   const title = wording.title + " (" + plan.period.start.slice(0, 7) + ")";
-  const rows = [
+  const rows: [string, string][] = [
     [wording.baseline, rupees(plan.baselinePaise)],
     [wording.target, rupees(plan.targetPaise)],
-    ...plan.cuts.map((c) => [
+    ...plan.cuts.map((c): [string, string] => [
       wording[c.category],
       rupees(c.proposedReductionPaise),
     ]),
@@ -69,31 +57,5 @@ export function savingsRecap(
     [wording.projected, rupees(plan.projectedSpendPaise)],
     [wording.shortfall, rupees(plan.shortfallPaise)],
   ];
-  const amounts = Object.fromEntries(rows);
-  const lines = rows.map(([label, value]) => label + " " + value);
-  return {
-    content: JSON.stringify({
-      currency: "INR",
-      unit: "rupees",
-      title,
-      amounts,
-    }),
-    checkedText(text: string) {
-      // Accept reordered rows and simple bullets. Match the entire labeled
-      // amount, so swapping two valid amounts or adding a claim fails closed.
-      const [heading, ...body] = text
-        .trim()
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const pending = new Set(lines);
-      if (
-        heading === title &&
-        body.every((line) => pending.delete(line.replace(/^[-•] +/, ""))) &&
-        pending.size === 0
-      )
-        return text;
-      return [title, ...lines.map((line) => "- " + line)].join("\n");
-    },
-  };
+  return recap(title, rows);
 }

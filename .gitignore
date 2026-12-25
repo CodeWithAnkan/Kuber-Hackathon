@@ -72,7 +72,10 @@ zero state
 /mobile/assets/pubspec.yaml
 /mobile/assets/pubspec.lock
 
+# Markdown documentation
 *.md
-!/proxy/README.md
+!README.md
+
+# Proxy configuration and build
 !/proxy/.env.example
 /proxy/dist/

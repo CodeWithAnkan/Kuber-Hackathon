@@ -135,6 +135,13 @@ const results = {
   }),
 } satisfies Record<ToolName, z.ZodType>;
 export type SavingsResult = z.infer<typeof results.propose_savings>;
+export type ApprovedResult =
+  | z.infer<(typeof results)[Exclude<ToolName, "propose_expenses">]>
+  | {
+      status: "draft_ready";
+      date: string;
+      items: { category: z.infer<typeof category>; amountPaise: number }[];
+    };
 
 // Reject contradictory snapshots. The device supplies every financial figure.
 function checkSavings(
@@ -179,7 +186,8 @@ export function checkHistory(
     string,
     { name: ToolName; args: ReturnType<typeof validateArgs> }
   >();
-  let savings: SavingsResult | undefined;
+  const approved = new Map<string, ApprovedResult>();
+  let terminalSavings = false;
   let rounds = 0;
   function add(c: Call) {
     const args = validateArgs(c.function.name, c.function.arguments, today);
@@ -193,16 +201,52 @@ export function checkHistory(
     let previous = "";
     for (const message of messages) {
       // Only the terminal approved tool result can supply the current recap.
-      savings = undefined;
+      terminalSavings = false;
       if (message.role === "tool") {
         const request = pending.get(message.tool_call_id);
         if (!request) throw Error();
         const payload = JSON.parse(message.content);
         if (!denied.safeParse(payload).success) {
-          if (request.name === "propose_savings") {
-            savings = results.propose_savings.parse(payload);
-            checkSavings(savings, request.args, today);
-          } else results[request.name].parse(payload);
+          const data = results[request.name].parse(payload);
+          const args = request.args;
+          if ("status" in data) {
+            // The device sends status only. Never copy a vendor or item description
+            // from the proposed draft into the result.
+            if (!("items" in args)) throw Error();
+            approved.set(message.tool_call_id, {
+              status: data.status,
+              date: args.date,
+              items: args.items.map(({ category, amountPaise }) => ({
+                category,
+                amountPaise,
+              })),
+            });
+          } else {
+            if ("cuts" in data) {
+              checkSavings(data, args, today);
+              terminalSavings = true;
+            }
+            if (
+              "period" in data &&
+              "month" in args &&
+              data.period.start.slice(0, 7) !== args.month
+            )
+              throw Error();
+            if (
+              "current" in data &&
+              "currentMonth" in args &&
+              (data.current.start.slice(0, 7) !== args.currentMonth ||
+                data.previous.start.slice(0, 7) !== args.previousMonth)
+            )
+              throw Error();
+            if (
+              "categories" in data &&
+              new Set(data.categories.map((c) => c.category)).size !==
+                data.categories.length
+            )
+              throw Error();
+            approved.set(message.tool_call_id, data);
+          }
         }
         pending.delete(message.tool_call_id);
       } else {
@@ -239,10 +283,10 @@ export function checkHistory(
     throw new GatewayError("VALIDATION");
   }
   const final =
-    !!savings || rounds === 3 || ids.size === 5 || messages.length > 14;
+    terminalSavings || rounds === 3 || ids.size === 5 || messages.length > 14;
   return {
     final,
-    savings,
+    approved,
     accept(c: Call) {
       if (final || ids.size >= 5) throw Error();
       add(c);

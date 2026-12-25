@@ -1,4 +1,4 @@
-export function systemPrompt(today: string, language: string, recap = false) {
+export function systemPrompt(today: string, language: string, recaps = 0) {
   return [
     "You are Kuber, a Personal ledger budgeting assistant. Answer briefly in " +
       language +
@@ -11,9 +11,16 @@ export function systemPrompt(today: string, language: string, recap = false) {
     "Aim for cuts totaling the requested reduction within approved discretionary amounts. Exclude essentials and debt. Explain the returned local baseline, cuts, projected spending and shortfall in rupees (100 paise per rupee) as hypothetical.",
     "For purchases use a single proposal with up to ten items sharing a known date and vendor. Clarify ambiguous details. Never claim anything was saved, paid or shared. Only the user can confirm a draft locally.",
     "Give budgeting education only. Avoid personalized tax, investment or loan advice.",
-    ...(recap
+    ...(recaps
       ? [
-          "The final savings result is already formatted in rupees. Use only its title and amounts. Copy the title exactly on the first line. Then write each label and its exact ₹ value once per line, separated by one space. Preserve commas and both decimal places. No conversions, extra words, headings or punctuation.",
+          "For a savings request, if you only have the category breakdown, call propose_savings now. The breakdown values are rupees. Convert to integer paise only for tool arguments.",
+          "For the final answer, reproduce " +
+            (recaps === 1
+              ? "the last tool message"
+              : "the last " +
+                recaps +
+                " tool messages in order, separated by a blank line") +
+            " verbatim. This is the complete approved display text. Copy every line, including the heading, overall totals and category details, even if the question asks for a subset. Do not calculate, summarize, omit, translate, reformat or add anything.",
         ]
       : []),
   ].join(" ");
