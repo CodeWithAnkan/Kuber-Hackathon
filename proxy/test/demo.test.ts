@@ -4,29 +4,51 @@ import request from "supertest";
 import { fixture } from "./fixture.js";
 import { createApp } from "../src/server.js";
 import { readConfig } from "../src/config.js";
+import { checkQuotaStore, durableCharge } from "../src/quota.js";
 
-const path = "/api/v1/demo-code";
 const quota = { url: "https://synthetic.upstash.io", token: "test-only" };
-test("only one public code across devices and restarts, retrieval throttled independently", async () => {
-  const { code, config, login } = fixture();
-  const app = createApp({ ...config, quota });
-  for (let i = 0; i < 30; i++)
-    await request(app)
-      .get(path)
-      .expect("Cache-Control", "no-store")
-      .expect(200, { accessCode: code });
-  await request(app).get(path).expect(429);
-  await login(app);
-  const restarted = createApp(config);
-  await request(restarted).get(path).expect(200, { accessCode: code });
-  await login(restarted);
+test("boot check is isolated, detects restart and rejects broken storage", async () => {
+  let used = false;
+  const boot = () =>
+    checkQuotaStore(
+      durableCharge(quota, async (_, init) => {
+        const args = JSON.parse(String(init?.body));
+        assert.deepEqual(args.slice(2), [1, "kuber:check:daily:1", 1]);
+        const result = used ? 0 : 1;
+        used = true;
+        return Response.json({ result });
+      }),
+      86400000,
+    );
+  assert.equal(await boot(), "created-and-limited");
+  assert.equal(await boot(), "retained");
+  await assert.rejects(
+    checkQuotaStore(async () => {}),
+    /UNAVAILABLE/,
+  );
+  await assert.rejects(
+    checkQuotaStore(
+      durableCharge(quota, async () => Response.json({ error: "no" })),
+    ),
+    /UNAVAILABLE/,
+  );
 });
-test("Render fails closed without approved durable storage or distinct public configuration", () => {
-  const { code, config } = fixture();
+test("no code endpoint, caller supplied identity or manual login", async () => {
+  const { config } = fixture();
+  const app = createApp(config);
+  await request(app).get("/api/v1/demo-code").expect(400);
+  for (const body of [
+    { accessCode: "legacy" },
+    { deviceId: "another" },
+    { deviceSecret: "short" },
+  ])
+    await request(app).post("/api/v1/session").send(body).expect(400);
+});
+test("Render refuses missing or misdirected quota credentials", () => {
   const env = {
     RENDER: "true",
-    SARVAM_API_KEY: config.apiKey,
-    PUBLIC_DEMO_CODE: code,
+    SARVAM_API_KEY: fixture().config.apiKey,
+    DAILY_GLOBAL_LIMIT: "200",
     DAILY_CHAT_LIMIT: "1",
     DAILY_STT_LIMIT: "1",
     DAILY_TTS_LIMIT: "1",
@@ -37,14 +59,12 @@ test("Render fails closed without approved durable storage or distinct public co
     UPSTASH_REDIS_REST_URL: quota.url,
     UPSTASH_REDIS_REST_TOKEN: quota.token,
   };
-  assert.equal(readConfig(valid).publicCode, code);
-  for (const invalid of [
-    { SARVAM_API_KEY: code },
-    { UPSTASH_REDIS_REST_TOKEN: code },
-    { PUBLIC_DEMO_CODE: config.apiKey },
-    { UPSTASH_REDIS_REST_URL: quota.url + ".invalid" },
-  ])
-    assert.throws(() => readConfig({ ...valid, ...invalid }), /Invalid/);
+  assert.equal(readConfig(valid).deviceLimit, 100);
+  assert.throws(
+    () =>
+      readConfig({ ...valid, UPSTASH_REDIS_REST_URL: quota.url + ".invalid" }),
+    /Invalid/,
+  );
 });
 test("daily reservations survive restart and concurrent instances, reset at UTC midnight, no content sent", async () => {
   const { login, config } = fixture();
@@ -57,21 +77,29 @@ test("daily reservations survive restart and concurrent instances, reset at UTC 
       {
         now: () => now,
         quotaSend: async (url, init) => {
-          assert.equal(url, quota.url + "/multi-exec");
+          assert.equal(url, quota.url);
           assert.equal(init?.redirect, "error");
           assert.equal(
             new Headers(init?.headers).get("authorization"),
             "Bearer " + quota.token,
           );
-          const key =
-            "kuber:demo:daily:" + Math.floor(now / 86400000) + ":speak";
-          assert.deepEqual(JSON.parse(String(init?.body)), [
-            ["INCR", key],
-            ["EXPIRE", key, 172800],
-          ]);
-          const count = (counters.get(key) ?? 0) + 1;
-          counters.set(key, count);
-          return Response.json([{ result: count }, { result: 1 }]);
+          const [command, script, n, device, global, key, ...caps] = JSON.parse(
+            String(init?.body),
+          );
+          const prefix = "kuber:demo:daily:" + Math.floor(now / 86400000) + ":";
+          assert.equal(command, "EVAL");
+          assert.match(script, /INCR/);
+          assert.equal(n, 3);
+          assert.equal(global, prefix + "global");
+          assert.equal(key, prefix + "speak");
+          assert.match(
+            device,
+            new RegExp("^" + prefix + "device:[a-f0-9]{64}$"),
+          );
+          assert.deepEqual(caps, [100, 100, 1]);
+          if (counters.has(key)) return Response.json({ result: 0 });
+          counters.set(key, 1);
+          return Response.json({ result: 1 });
         },
         send: async () => {
           calls++;
@@ -109,10 +137,9 @@ test("quota outages, corrupt responses and revoked provider keys never trigger r
           if (failure === "network") throw Error("sensitive");
           if (failure === "error")
             return new Response("sensitive", { status: 403 });
-          return Response.json([
-            { result: 1 },
+          return Response.json(
             failure === "malformed" ? { error: "sensitive" } : { result: 1 },
-          ]);
+          );
         },
         send: async () => {
           calls++;

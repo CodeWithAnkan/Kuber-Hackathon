@@ -3,10 +3,10 @@ import { readConfig } from "../src/config.js";
 import request from "supertest";
 import type { Express } from "express";
 export function fixture() {
-  const code = "KUBER-" + randomBytes(8).toString("hex").toUpperCase();
+  const deviceSecret = randomBytes(32).toString("base64url");
   const config = readConfig({
     SARVAM_API_KEY: randomBytes(24).toString("hex"),
-    PUBLIC_DEMO_CODE: code,
+    DAILY_GLOBAL_LIMIT: "100",
     DAILY_CHAT_LIMIT: "20",
     DAILY_STT_LIMIT: "20",
     DAILY_TTS_LIMIT: "20",
@@ -16,8 +16,8 @@ export function fixture() {
     (
       await request(app)
         .post("/api/v1/session")
-        .send({ accessCode: code })
+        .send({ deviceSecret })
         .expect(200)
     ).body.accessToken;
-  return { code, config, login };
+  return { deviceSecret, config, login };
 }

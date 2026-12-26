@@ -507,7 +507,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: _row(
                             Icons.auto_awesome_outlined,
                             'Kuber AI',
-                            description: 'Demo access code, language and consent',
+                            description: 'Activation, language and privacy',
                             trailing: const Icon(Icons.chevron_right),
                           ),
                         ),

@@ -5,7 +5,7 @@ import { fixture } from "./fixture.js";
 import { createApp } from "../src/server.js";
 import { readConfig } from "../src/config.js";
 
-test("one public code has independent sessions and revocation", async () => {
+test("one installation has independent sessions and revocation", async () => {
   const first = fixture();
   const app = createApp(first.config);
   const a = await first.login(app);
@@ -33,8 +33,8 @@ test("boot fails closed, health exposes only status", async () => {
     .expect(200, { status: "ok" })
     .expect("Cache-Control", "no-store");
 });
-test("reusable codes, expiry exactly at 900 seconds and restart invalidation", async () => {
-  const { code, config } = fixture();
+test("anonymous installations, expiry exactly at 900 seconds and restart invalidation", async () => {
+  const { deviceSecret, config } = fixture();
   let t = 1000000;
   const app = createApp(config, {
     now: () => t,
@@ -44,7 +44,7 @@ test("reusable codes, expiry exactly at 900 seconds and restart invalidation", a
   });
   const both = await Promise.all(
     [1, 2].map(() =>
-      request(app).post("/api/v1/session").send({ accessCode: code }),
+      request(app).post("/api/v1/session").send({ deviceSecret }),
     ),
   );
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 200]);
@@ -63,7 +63,7 @@ test("reusable codes, expiry exactly at 900 seconds and restart invalidation", a
   const restarted = createApp(config);
   await request(restarted)
     .post("/api/v1/session")
-    .send({ accessCode: code })
+    .send({ deviceSecret })
     .expect(200);
   t += 1000;
   await request(app)
@@ -90,7 +90,7 @@ test("rejects bad credentials and revoke immediately invalidates", async () => {
     .expect(401);
 });
 
-test("all devices share usage limits across reauthentication", async () => {
+test("device limits survive renewal but remain independent", async () => {
   const a = fixture(),
     b = fixture();
   const app = createApp(a.config, {
@@ -103,17 +103,11 @@ test("all devices share usage limits across reauthentication", async () => {
   const token = await a.login(app);
   for (let i = 0; i < 6; i++) await invoke(token).expect(204);
   await invoke(await a.login(app)).expect(429);
-  await request(app)
-    .post("/api/v1/session")
-    .send({ accessCode: b.code })
-    .expect(403);
+  await invoke(await b.login(app)).expect(204);
 });
 test("successful renewals are also subject to the session IP limit", async () => {
-  const { code, config, login } = fixture();
+  const { deviceSecret, config, login } = fixture();
   const app = createApp(config);
   for (let i = 0; i < 5; i++) await login(app);
-  await request(app)
-    .post("/api/v1/session")
-    .send({ accessCode: code })
-    .expect(429);
+  await request(app).post("/api/v1/session").send({ deviceSecret }).expect(429);
 });

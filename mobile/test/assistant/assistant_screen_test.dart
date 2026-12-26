@@ -1,4 +1,6 @@
-import 'package:flutter/services.dart' show SystemChannels;
+import 'dart:async';
+
+import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kuberai_mobile/assistant/assistant_controller.dart';
@@ -10,8 +12,6 @@ import 'package:kuberai_mobile/assistant/assistant_config.dart';
 
 import 'assistant_controller_test.dart'
     show TestStore, TestGateway, assistantFor;
-
-import 'demo_fixture.dart';
 
 void main() {
   test('the release channel and assistant flags are independent', () {
@@ -31,9 +31,9 @@ void main() {
   setUp(() {
     store = TestStore();
     gateway = TestGateway();
-    c = assistantFor(store, gateway);
   });
   Future<void> open(WidgetTester tester) async {
+    c = assistantFor(store, gateway);
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -55,93 +55,115 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('lookup outage stays in AI and recovers on explicit retry', (
-    tester,
-  ) async {
-    gateway.offline = true;
-    await open(tester);
-    await tap(tester, 'Enable Kuber AI');
-    expect(gateway.lookups, 1);
-    expect(gateway.redemptions, 0);
-    gateway.offline = false;
-    await tap(tester, 'Retry demo code');
-    await tap(tester, 'Use demo code');
-    expect(store.savedCode, syntheticDemoCode);
-    expect(gateway.redemptions, 1);
-    expect(gateway.lookups, 2);
-  });
-  testWidgets('default off, opt out without redeeming or contacting chat', (
-    tester,
-  ) async {
-    await open(tester);
+  Future<void> consent(WidgetTester tester) async {
+    final box = find.byType(Checkbox);
+    await tester.ensureVisible(box);
+    await tester.pumpAndSettle();
+    await tester.tap(box);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('decline returns to home without activation', (tester) async {
+    c = assistantFor(store, gateway);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: carbonTheme(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    AssistantScreen(config: c.config, create: () => c),
+              ),
+            ),
+            child: const Text('Home'),
+          ),
+        ),
+      ),
+    );
+    await tap(tester, 'Home');
     expect(find.byType(TextField), findsNothing);
-    await tap(tester, 'Keep AI off');
-    expect(gateway.lookups, 0);
+    await tap(tester, 'Get Started');
     expect(gateway.redemptions, 0);
-    expect(gateway.requests, isEmpty);
-    expect(tester.takeException(), isNull);
+    await tap(tester, 'Maybe Later');
+    expect(find.text('Home'), findsOneWidget);
+    expect(store.on, isFalse);
   });
-  testWidgets('shared code, editable review, explicit send, clear and revoke', (
-    tester,
-  ) async {
+  testWidgets(
+    'activation fails offline, retry succeeds, restore skips consent',
+    (tester) async {
+      gateway.offline = true;
+      await open(tester);
+      await consent(tester);
+      await tap(tester, 'Get Started');
+      expect(gateway.redemptions, 1);
+      expect(store.on, false);
+      expect(find.textContaining('connection'), findsOneWidget);
+      gateway.offline = false;
+      await tap(tester, 'Retry');
+      expect(gateway.redemptions, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(tester);
+      expect(find.text('Ask Kuber AI'), findsOneWidget);
+      expect(gateway.redemptions, 2);
+    },
+  );
+  testWidgets('pending activation blocks a second tap', (tester) async {
+    final pending = gateway.refreshing = Completer<AssistantSession>();
     await open(tester);
-    await tap(tester, 'Enable Kuber AI');
-    expect(find.text('Demo Access Code'), findsOneWidget);
-    expect(gateway.lookups, 1);
-    final messenger = tester.binding.defaultBinaryMessenger;
-    String? copied;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData')
-        copied = call.arguments['text'] as String;
-      return null;
-    });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    await tap(tester, 'Copy');
-    expect(copied, syntheticDemoCode);
-    expect(find.text('Copied'), findsOneWidget);
-    await tap(tester, 'Autofill');
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      syntheticDemoCode,
-    );
-    await tap(tester, 'Connect');
-    expect(store.savedCode, syntheticDemoCode);
+    await consent(tester);
+    final action = find.text('Get Started');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await tester.pump();
+    await tester.tap(find.text('Activating Kuber AI…'));
     expect(gateway.redemptions, 1);
-    await tester.enterText(
-      find.byType(TextField),
-      'Budget for name@example.org',
-    );
-    await tap(tester, 'Review message');
-    expect(gateway.requests, isEmpty);
-    expect(find.textContaining('name@example.org'), findsNothing);
-    await tap(tester, 'Edit message');
-    await tester.enterText(find.byType(TextField), 'চা ২৫.৫০');
-    await tap(tester, 'Review message');
-    gateway.offline = true;
-    await tap(tester, 'Send');
-    expect(find.text('Send'), findsOneWidget);
-    expect(find.textContaining('connection'), findsOneWidget);
-    expect(gateway.requests, hasLength(1));
-    gateway.offline = false;
-    await tap(tester, 'Send');
-    expect(
-      gateway.requests.last.messages.single.toJson()['content'],
-      'চা 25.50',
-    );
-    expect(find.textContaining('weekly'), findsOneWidget);
-    await tester.tap(find.byTooltip('Clear chat'));
+    pending.complete(AssistantSession('token', DateTime.now()));
     await tester.pumpAndSettle();
-    expect(find.textContaining('weekly limit'), findsNothing);
-    await tester.tap(find.byTooltip('AI settings'));
-    await tester.pumpAndSettle();
-    expect(find.text('Demo Access Code'), findsOneWidget);
-    expect(find.text(syntheticDemoCode), findsOneWidget);
-    await tap(tester, 'Revoke access and disable');
-    expect(gateway.revocations, 1);
-    expect(find.text('Enable Kuber AI'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(find.text('Ask Kuber AI'), findsOneWidget);
   });
+  testWidgets(
+    'anonymous activation, editable review, explicit send, clear and revoke',
+    (tester) async {
+      await open(tester);
+      await consent(tester);
+      await tap(tester, 'Get Started');
+      expect(gateway.redemptions, 1);
+      await tester.enterText(
+        find.byType(TextField),
+        'Budget for name@example.org',
+      );
+      await tap(tester, 'Review message');
+      expect(gateway.requests, isEmpty);
+      expect(find.textContaining('name@example.org'), findsNothing);
+      await tap(tester, 'Edit message');
+      await tester.enterText(find.byType(TextField), 'চা ২৫.৫০');
+      await tap(tester, 'Review message');
+      gateway.offline = true;
+      await tap(tester, 'Send');
+      expect(find.text('Send'), findsOneWidget);
+      expect(find.textContaining('connection'), findsOneWidget);
+      expect(gateway.requests, hasLength(1));
+      gateway.offline = false;
+      await tap(tester, 'Send');
+      expect(
+        gateway.requests.last.messages.single.toJson()['content'],
+        'চা 25.50',
+      );
+      expect(find.textContaining('weekly'), findsOneWidget);
+      expect((await c.device.history.load()).single.question, 'চা 25.50');
+      await tester.tap(find.byTooltip('Dismiss current exchange'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('weekly limit'), findsNothing);
+      await tester.tap(find.byTooltip('AI settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Demo Access Code'), findsNothing);
+      await tap(tester, 'Revoke access and disable');
+      expect(gateway.revocations, 1);
+      expect(find.text('Get Started'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

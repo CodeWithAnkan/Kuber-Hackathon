@@ -139,6 +139,13 @@ void main() {
     final entry = find.byTooltip('Kuber AI');
     final available = AssistantConfig.resolve() != null;
     expect(entry, available ? findsOneWidget : findsNothing);
+    if (available) {
+      final ai = tester.getCenter(entry);
+      final add = tester.getCenter(find.byTooltip('Add bill'));
+      expect(ai.dx, lessThan(add.dx));
+      expect(ai.dy, closeTo(add.dy, 1));
+      expect(entry.hitTestable(), findsOneWidget);
+    }
     await tester.tap(find.text('Family').first);
     await tester.pumpAndSettle();
     expect(entry, findsNothing);
@@ -152,6 +159,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Kuber AI'), available ? findsOneWidget : findsNothing);
+    expect(find.textContaining('Demo access code'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

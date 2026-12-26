@@ -9,6 +9,7 @@ import { z } from "zod";
 import { createApp } from "../src/server.js";
 import { dateInIndia, names, validateArgs } from "../src/tools.js";
 import type { chatRequest, parseReply } from "../src/schemas.js";
+import { readConfig, type Config } from "../src/config.js";
 import { fixture } from "./fixture.js";
 
 const question =
@@ -164,8 +165,11 @@ export async function savingsRun(
   apiKey: string,
   send: typeof fetch,
   project = calculate,
+  live?: Config,
 ) {
-  const { config, login, code } = fixture();
+  const { config, login, deviceSecret } = fixture();
+  if (send === fetch && !live?.quota) throw Error();
+  const limits = live ?? config;
   const startedAt = new Date().toISOString();
   const today = dateInIndia(Date.parse(startedAt));
   const endExclusive = today.slice(0, 7) + "-01";
@@ -181,7 +185,11 @@ export async function savingsRun(
   const calls: Exchange[] = [];
   let providerText: string | undefined;
   const app = createApp(
-    { ...config, apiKey, daily: { chat: 4, transcribe: 0, speak: 0 } },
+    {
+      ...limits,
+      apiKey,
+      daily: { chat: Math.min(4, limits.daily.chat), transcribe: 0, speak: 0 },
+    },
     {
       send: async (url, init) => {
         if (url !== endpoint || typeof init?.body !== "string") throw Error();
@@ -221,7 +229,7 @@ export async function savingsRun(
     const { assistantMessage }: Reply = res.body;
     const visible = JSON.stringify(assistantMessage);
     if (
-      [apiKey, code, token.slice(7)].some((secret) =>
+      [apiKey, deviceSecret, token.slice(7)].some((secret) =>
         visible.includes(secret),
       ) ||
       /api-subscription-key|bearer\s|sk[_-][a-z0-9_-]{12,}|<\/?(?:think|reasoning)>/i.test(
@@ -313,12 +321,12 @@ export function writeReport(
 }
 
 async function main() {
-  const key = process.env.SARVAM_API_KEY;
-  if (process.argv[2] !== "--live-synthetic" || !key || !/^[!-~]+$/.test(key))
+  if (process.argv[2] !== "--live-synthetic" || process.env.RENDER !== "true")
     throw Error();
+  const config = readConfig();
   // Fail before any paid call if the SDK or local calculator is unavailable.
   calculate([]);
-  const run = await savingsRun(key, fetch);
+  const run = await savingsRun(config.apiKey, fetch, calculate, config);
   const reportPath = writeReport(run);
   console.log(run.outcome, run.calls.at(-1)?.presentation, reportPath);
   if (run.outcome !== "answered") process.exitCode = 1;

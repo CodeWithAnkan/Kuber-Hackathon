@@ -13,13 +13,11 @@ class AssistantCredentials {
   final FlutterSecureStorage _storage;
   final Uri origin;
   static const _key = 'kuber.ai.session';
-  // Never display an earlier private credential as the public demo code.
-  static const _consentVersion = 2;
+  // Anonymous activation and local history require a fresh disclosure.
+  static const _consentVersion = 3;
 
-  Future<({bool enabled, AssistantSession? session, String? code})> load(
-    DateTime now,
-  ) async {
-    const disabled = (enabled: false, session: null, code: null);
+  Future<({bool enabled, AssistantSession? session})> load(DateTime now) async {
+    const disabled = (enabled: false, session: null);
     final value = await _storage.read(key: _key);
     if (value == null) return disabled;
     final Object? data;
@@ -36,10 +34,6 @@ class AssistantCredentials {
       await clear();
       return disabled;
     }
-    final raw = data['code'];
-    final code = raw is String && raw.trim().isNotEmpty && raw.length <= 256
-        ? raw
-        : null;
     final token = data['token'];
     final expiry = DateTime.tryParse(data['expiry'] as String? ?? '');
     if (token is String &&
@@ -47,29 +41,23 @@ class AssistantCredentials {
         expiry != null &&
         expiry.isAfter(now) &&
         !expiry.isAfter(now.add(const Duration(minutes: 15)))) {
-      return (
-        enabled: true,
-        session: AssistantSession(token, expiry),
-        code: code,
-      );
+      return (enabled: true, session: AssistantSession(token, expiry));
     }
-    if (token != null) await save(null, code: code);
-    return (enabled: true, session: null, code: code);
+    if (token != null) await save(null);
+    return (enabled: true, session: null);
   }
 
-  Future<void> save(AssistantSession? session, {String? code}) =>
-      _storage.write(
-        key: _key,
-        value: jsonEncode({
-          'origin': origin.origin,
-          'consent': _consentVersion,
-          if (code != null) 'code': code,
-          if (session != null) ...{
-            'token': session.accessToken,
-            'expiry': session.expiresAt.toUtc().toIso8601String(),
-          },
-        }),
-      );
+  Future<void> save(AssistantSession? session) => _storage.write(
+    key: _key,
+    value: jsonEncode({
+      'origin': origin.origin,
+      'consent': _consentVersion,
+      if (session != null) ...{
+        'token': session.accessToken,
+        'expiry': session.expiresAt.toUtc().toIso8601String(),
+      },
+    }),
+  );
 
   Future<void> clear() => _storage.delete(key: _key);
 }

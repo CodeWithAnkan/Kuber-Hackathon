@@ -96,15 +96,43 @@ final class AssistantMessage extends ChatMessage {
   };
 }
 
+typedef CategoryTotal = ({String category, int spentPaise, int? limitPaise});
+typedef ComparisonPeriod = ({DateTime start, DateTime endExclusive, int paise});
+
+Map<String, String> _period(DateTime start, DateTime asOf, [DateTime? end]) => {
+  'start': day(start),
+  'endExclusive': day(end ?? DateTime(start.year, start.month + 1)),
+  'asOf': day(asOf),
+};
+
+/// Only typed Personal projections can produce releasable results.
 /// The preview and the message share the same immutable JSON string.
 final class ConsentSnapshot {
-  ConsentSnapshot._(this.callId, this.turnId, this.preview);
+  ConsentSnapshot._(this.call, this.turnId, Map<String, Object?> values)
+    : preview = jsonEncode({
+        'ok': true,
+        'scope': 'personal',
+        'currency': 'INR',
+        ...values,
+      }) {
+    if (utf8.encode(preview).length > 16384)
+      throw const AssistantFailure(FailureCode.tooLarge);
+  }
+  final AssistantToolCall call;
+  String get callId => call.id;
+  final String turnId, preview;
+  bool _decided = false, _invalidated = false;
+  bool _approved = false;
+  bool get approved => _approved && !_invalidated;
+  void invalidate() => _invalidated = true;
+
   factory ConsentSnapshot.month(
     String callId,
     String turnId,
     MonthSummary summary,
-    DateTime asOf,
-  ) {
+    DateTime asOf, {
+    AssistantToolCall? source,
+  }) {
     final start = DateTime.tryParse('${summary.month}-01');
     if (start == null ||
         monthKey(start) != summary.month ||
@@ -113,35 +141,162 @@ final class ConsentSnapshot {
       throw const FormatException('Invalid summary period');
     }
     return ConsentSnapshot._(
-      callId,
+      source ??
+          AssistantToolCall(
+            callId,
+            'get_month_summary',
+            jsonEncode({'month': summary.month}),
+          ),
       turnId,
-      jsonEncode({
-        'ok': true,
-        'scope': 'personal',
-        'currency': 'INR',
-        'period': {
-          'start': day(start),
-          'endExclusive': day(DateTime(start.year, start.month + 1)),
-          'asOf': day(asOf),
-        },
+      {
+        'period': _period(start, asOf),
         'spentPaise': summary.spentPaise,
         'budgetPaise': summary.budgetPaise,
         'remainingPaise': summary.remainingPaise,
         'outstandingPaise': summary.outstandingPaise,
-      }),
+      },
     );
   }
-  final String callId, turnId, preview;
+
+  factory ConsentSnapshot.categories(
+    AssistantToolCall call,
+    String turnId,
+    MonthSummary summary,
+    DateTime asOf,
+    List<CategoryTotal> rows, {
+    required bool budget,
+  }) => ConsentSnapshot._(call, turnId, {
+    'period': _period(DateTime.parse('${summary.month}-01'), asOf),
+    'spentPaise': summary.spentPaise,
+    if (budget) ...{
+      'budgetPaise': summary.budgetPaise,
+      'remainingPaise': summary.remainingPaise,
+    },
+    'categories': [
+      for (final row in rows)
+        {
+          'category': row.category,
+          'spentPaise': row.spentPaise,
+          if (budget) ...{
+            'limitPaise': row.limitPaise,
+            'remainingPaise': row.limitPaise == null
+                ? null
+                : row.limitPaise! - row.spentPaise,
+          },
+        },
+    ],
+  });
+
+  factory ConsentSnapshot.outstanding(
+    AssistantToolCall call,
+    String turnId,
+    DateTime asOf, {
+    required int total,
+    required int count,
+    required int overdue,
+    required int upcoming,
+    required int undated,
+  }) => ConsentSnapshot._(call, turnId, {
+    'asOf': day(asOf),
+    'outstandingPaise': total,
+    'count': count,
+    'overdueCount': overdue,
+    'dueWithin7DaysPaise': upcoming,
+    'undatedCount': undated,
+  });
+
+  factory ConsentSnapshot.recurring(
+    AssistantToolCall call,
+    String turnId,
+    DateTime asOf, {
+    required int monthlyCount,
+    required int monthlyPaise,
+    required int annualCount,
+    required int annualPaise,
+  }) => ConsentSnapshot._(call, turnId, {
+    'asOf': day(asOf),
+    'monthlyCount': monthlyCount,
+    'monthlyPaise': monthlyPaise,
+    'annualCount': annualCount,
+    'annualPaise': annualPaise,
+  });
+
+  factory ConsentSnapshot.comparison(
+    AssistantToolCall call,
+    String turnId,
+    DateTime asOf,
+    ComparisonPeriod current,
+    ComparisonPeriod previous,
+  ) {
+    final base = BigInt.from(previous.paise);
+    final delta = BigInt.from(current.paise) - base;
+    final change = base == BigInt.zero
+        ? null
+        : (delta.abs() * BigInt.from(10000) + base ~/ BigInt.two) ~/ base;
+    if (change != null && change > BigInt.from(9007199254740991)) {
+      throw const AssistantFailure(FailureCode.tooLarge);
+    }
+    return ConsentSnapshot._(call, turnId, {
+      'current': _period(current.start, asOf, current.endExclusive),
+      'previous': _period(previous.start, asOf, previous.endExclusive),
+      'currentPaise': current.paise,
+      'previousPaise': previous.paise,
+      'changeBasisPoints': change == null ? null : delta.sign * change.toInt(),
+    });
+  }
+
+  factory ConsentSnapshot.savings(
+    AssistantToolCall call,
+    String turnId,
+    DateTime asOf,
+    DateTime start,
+    SavingsPlan plan,
+  ) => ConsentSnapshot._(call, turnId, {
+    'period': _period(start, asOf),
+    'baselinePaise': plan.baselinePaise,
+    'targetPaise': plan.targetPaise,
+    'potentialReductionPaise': plan.potentialReductionPaise,
+    'projectedSpendPaise': plan.projectedSpendPaise,
+    'shortfallPaise': plan.shortfallPaise,
+    'feasible': plan.feasible,
+    'cuts': [
+      for (final c in plan.cuts)
+        {
+          'category': c.category,
+          'proposedReductionPaise': c.proposedReductionPaise,
+        },
+    ],
+  });
+
   AssistantToolResult decide({
     required String activeTurnId,
     required bool approved,
-  }) => approved && activeTurnId == turnId
-      ? AssistantToolResult._(callId, preview)
-      : AssistantToolResult.denied(callId);
+  }) {
+    final allow =
+        approved && !_invalidated && !_decided && activeTurnId == turnId;
+    _decided = true;
+    if (allow) _approved = true;
+    return allow
+        ? AssistantToolResult._(callId, preview, this)
+        : AssistantToolResult.denied(callId);
+  }
 }
 
 final class AssistantToolResult extends ChatMessage {
-  const AssistantToolResult._(this.callId, this.content);
+  const AssistantToolResult._(this.callId, this.content, [this._approval]);
+  final ConsentSnapshot? _approval;
+  bool matches(String turnId, AssistantToolCall call) {
+    if (callId != call.id) return false;
+    final snapshot = _approval;
+    if (snapshot == null)
+      return content == '{"status":"denied"}' ||
+          call.name == 'propose_expenses';
+    return !snapshot._invalidated &&
+        snapshot.turnId == turnId &&
+        snapshot.call.name == call.name &&
+        snapshot.call.arguments == call.arguments;
+  }
+
   const AssistantToolResult.denied(String callId)
     : this._(callId, '{"status":"denied"}');
   const AssistantToolResult.draftReady(String callId)

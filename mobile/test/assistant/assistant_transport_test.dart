@@ -11,14 +11,10 @@ import 'package:kuberai_mobile/assistant/assistant_config.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_transport.dart';
 
-import 'demo_fixture.dart';
-
 class _Fake implements AssistantTransport {
-  @override
-  Future<String> demoCode() async => syntheticDemoCode;
   bool cancelled = false;
   @override
-  Future<AssistantSession> redeemSession(String accessCode) async =>
+  Future<AssistantSession> redeemSession(String deviceSecret) async =>
       AssistantSession('synthetic', DateTime.utc(2026, 12, 25, 0, 15));
   @override
   Future<void> revokeSession() async {}
@@ -50,34 +46,16 @@ class _Fake implements AssistantTransport {
 }
 
 void main() {
-  test('code lookup is an anonymous GET and rejects unexpected data', () async {
-    for (final value in [
-      {'accessCode': syntheticDemoCode},
-      {'accessCode': 'private'},
-      {'accessCode': syntheticDemoCode, 'extra': true},
-    ]) {
-      final client = HttpAssistantTransport(
-        AssistantConfig.resolve(enabled: true)!,
-        session: () => null,
-        createClient: () => MockClient((request) async {
-          expect(request.method, 'GET');
-          expect(request.url.path, '/api/v1/demo-code');
-          expect(request.followRedirects, isFalse);
-          expect(request.headers.containsKey('authorization'), isFalse);
-          expect(request.body, isEmpty);
-          return http.Response(
-            jsonEncode(value),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }),
-      );
-      if (value.length == 1 && value['accessCode'] == syntheticDemoCode) {
-        expect(await client.demoCode(), syntheticDemoCode);
-      } else {
-        await expectLater(client.demoCode(), throwsA(isA<AssistantFailure>()));
-      }
-    }
+  test('invalid installation secrets are refused before HTTP', () async {
+    final client = HttpAssistantTransport(
+      AssistantConfig.resolve(enabled: true)!,
+      session: () => null,
+      createClient: () => throw StateError('unexpected request'),
+    );
+    await expectLater(
+      client.redeemSession('short'),
+      throwsA(isA<AssistantFailure>()),
+    );
   });
   test(
     'all operations share one renewal, including concurrent speech',
@@ -205,4 +183,96 @@ void main() {
     expect(clip.wav.first, 1);
     expect(() => clip.wav[0] = 3, throwsUnsupportedError);
   });
+  test(
+    'round, call and duplicate caps reject invalid continuations before upload',
+    () async {
+      var sent = 0;
+      final time = DateTime(2026, 12, 26);
+      final transport = HttpAssistantTransport(
+        AssistantConfig.resolve(enabled: true)!,
+        now: () => time,
+        session: () =>
+            AssistantSession('token', time.add(const Duration(minutes: 5))),
+        createClient: () => MockClient((r) async {
+          sent++;
+          return http.Response(
+            jsonEncode({
+              'requestId': 'r',
+              'finishReason': 'tool_calls',
+              'assistantMessage': {
+                'role': 'assistant',
+                'content': null,
+                'tool_calls': [
+                  const AssistantToolCall(
+                    'more',
+                    'get_outstanding_summary',
+                    '{}',
+                  ).toJson(),
+                ],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      ChatTurn turn(List<List<int>> rounds) {
+        var index = 0;
+        final messages = <ChatMessage>[const UserMessage('Total?')];
+        for (final group in rounds) {
+          final calls = [
+            for (final i in group)
+              AssistantToolCall(
+                'c${index++}',
+                'get_month_summary',
+                jsonEncode({'month': '2026-0$i'}),
+              ),
+          ];
+          messages.add(AssistantMessage(null, calls: calls));
+          messages.addAll(calls.map((c) => AssistantToolResult.denied(c.id)));
+        }
+        return ChatTurn('t', 'en-IN', messages);
+      }
+
+      for (final rounds in [
+        [
+          [1],
+          [2],
+          [3],
+          [4],
+        ],
+        [
+          [1, 2, 3],
+          [4, 5, 6],
+        ],
+        [
+          [1],
+          [1],
+        ],
+      ]) {
+        await expectLater(
+          transport.chat(turn(rounds)),
+          throwsA(isA<AssistantFailure>()),
+        );
+      }
+      expect(sent, 0);
+      await expectLater(
+        transport.chat(
+          turn([
+            [1],
+            [2],
+            [3],
+          ]),
+        ),
+        throwsA(
+          isA<AssistantFailure>().having(
+            (e) => e.code,
+            'code',
+            FailureCode.upstreamBadResponse,
+          ),
+        ),
+      );
+      expect(sent, 1);
+    },
+  );
 }

@@ -2,7 +2,7 @@ import express, { type RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { Sessions } from "./auth.js";
-import { durableCharge } from "./quota.js";
+import { checkQuotaStore, durableCharge } from "./quota.js";
 import { Limits } from "./limits.js";
 import { GatewayError, handleError } from "./errors.js";
 import { readConfig, type Config, type Operation } from "./config.js";
@@ -24,11 +24,19 @@ export function createApp(
   } = {},
 ) {
   const now = options.now ?? Date.now;
-  const sessions = new Sessions(config.publicCode, now);
+  const sessions = new Sessions(now);
   const limits = new Limits(
     config.daily,
     now,
-    config.quota ? durableCharge(config.quota, options.quotaSend) : undefined,
+    config.quota
+      ? durableCharge(config.quota, options.quotaSend)
+      : options.send
+        ? undefined
+        : () => {
+            throw new GatewayError("UNAVAILABLE");
+          },
+    config.deviceLimit,
+    config.globalLimit,
   );
   const app = express();
   app.disable("x-powered-by");
@@ -40,10 +48,6 @@ export function createApp(
   });
   app.get("/healthz", (_req, res) => {
     res.json({ status: "ok" });
-  });
-  app.get("/api/v1/demo-code", (req, res) => {
-    limits.demo(req.ip ?? "unknown");
-    res.json({ accessCode: config.publicCode });
   });
   app.use("/api/v1", sessionRoutes(sessions, limits));
   function protect(op: Operation): RequestHandler {
@@ -61,6 +65,7 @@ export function createApp(
       res.locals.sarvam = bindUpstream(
         config,
         limits,
+        id,
         op,
         res,
         options.send,
@@ -85,6 +90,18 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const config = readConfig();
+  if (config.quota && process.env.RENDER === "true") {
+    const status = await checkQuotaStore(durableCharge(config.quota));
+    console.info(
+      "Quota check",
+      status,
+      JSON.stringify({
+        device: config.deviceLimit,
+        global: config.globalLimit,
+        ...config.daily,
+      }),
+    );
+  }
   // Terminate HTTPS at the trusted local reverse proxy.
   const host = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
 

@@ -1,20 +1,19 @@
-# Day 1 handoff for Ayush
+# Day 2 handoff for Ayush
 
 Review `feature/sarvam-ai-integration-ankan` in [Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon) for the gateway, shared Flutter interfaces and all eight tool definitions. The [Day 1 checklist](day-1.md) records completed checks and pending integrations.
 
-Both developers use `https://kuber-assistant-gateway.onrender.com`. After consent the controller fetches a single public code from the gateway. Retain `PUBLIC_DEMO_CODE` unchanged. The permanent value is not a security boundary. The gateway compares SHA-256, issues a separate revocable 900-second token for each login and shares usage limits across all devices. Keep the Sarvam key and Upstash credentials server-side. Deployment and live restart verification are pending approval.
-
-The Flutter controller owns consent, orchestration, cancellation, credential storage and playback. When the configuration is enabled, use `HttpAssistantTransport(config, session: () => activeSession)` from `mobile/lib/assistant/`. Use the controller’s `RenewingTransport` wrapper for chat, transcription and speech. It shares pending renewals and retries once only on a locally expired session or a gateway 401 with matching request ID and AUTH_REQUIRED before any provider call. Never automatically retry timeouts or other failures. The fake in `mobile/test/assistant/assistant_transport_test.dart` uses synthetic values. The text controller handles runtime opt-in, authentication and reviewed messages. Tool execution requires the Day 2 dispatcher and approval flow.
+Use `https://kuber-assistant-gateway.onrender.com` after rollout. The [Day 2 checklist](day-2.md) tracks deployment separately. Ankan completed the Home entry, activation screen, anonymous sessions and local saving of completed chat turns.
 
 ## Mobile sequence
 
 - The public build settings are `KUBER_AI_ENABLED` (off by default) and `AI_PROXY_URL` (defaults to Render). Gate assistant use on both feature availability and runtime consent. An unavailable config disables all AI requests. Never supply secrets through build defines.
-- Use `demoCode()` for anonymous HTTPS retrieval after opt-in. Call `redeemSession(accessCode)` and save the code and session together in origin-bound secure storage. On disable, cancel active work, revoke and clear local credentials even if the network fails.
+- `AssistantController` already owns `AssistantDevice(config)`. It calls `await device.restore()` without a network request. The Personal Home button opens onboarding if needed. Get Started calls `await device.activate(consentGranted: true)` after explicit opt-in. Reuse `device.transport` for all three operations. Renewal is single-flight. Only a verified gateway AUTH_REQUIRED rejection allows one replay.
+- Call `device.history.load()` for display and `device.history.clear()` on request. The current text path already calls `append` on a successful final answer. Preserve it for completed tool turns. Invalidate pending callbacks before clearing. Store no partial replies, tool messages or audio. Never add display history to a request. Disable via `await device.disable()`, handle false as unconfirmed remote revocation and dispose the instance on shutdown.
 - Use `AssistantLanguage.values` for the picker. Show each `label` (English, हिन्दी, বাংলা) and pass its `code` to chat. For speech input use the selected code or `AssistantLanguage.detectSpeech`. Automatic detection is only for transcription. Use `AssistantLanguage.fromCode(transcript.languageCode)` for an optional suggestion. Keep the selected reply language when detection is missing or unsupported.
 - Obtain audio consent and call `transcribe(VoiceClip(bytes), language)`. Display the editable transcript. Language probability describes detection only. Send reviewed text after explicit Send. Warn about identifiers before capture and redact sensitive text before submission.
 - Give each turn a fresh opaque ID and reuse it for each continuation. Start a 75-second timer on submission. Abort via `cancel()` and discard stale results. Allow at most three tool rounds and five calls. Stop on malformed, duplicate or over-budget requests. Keep paired history within 16 messages and the 16 KiB JSON request limit.
-- Validate each call with `validateTool(call, localToday)`, then call `AssistantTools.prepare(turnId, call.id, arguments)`. Use the returned local card and show the exact snapshot preview for approval. Call `decide(activeTurnId: ..., approved: ...)` once, append the original assistant call and matching tool result, then request the explanation. Discard previews on scope change, write, restore, cancellation or disposal. Keep prior financial results out of subsequent turns.
-- For a draft, share only `draft_ready`. Review the editable items and Personal-only total. Lock confirmation, freeze the batch and call `saveConfirmed(batch)` only after explicit consent. Preserve operation IDs on uncertain outcomes. A successful receipt drives the refresh after the route settles.
+- Construct `PersonalAssistantTools(personalLedger)` at submission. Await `tools.prepareCall(turnId, call)` for each original typed call. Display `prepared.snapshot!.preview` locally and ask separately for each scope. Append the original assistant message and `snapshot.decide(activeTurnId: id, approved: choice)` exactly once. A denial returns only a status. Use `tools.discard()` on ledger change, restore, cancellation, new turn or disposal. Cancel the transport and discard stale callbacks before leaving Personal.
+- A savings proposal needs approval of the last completed month's category breakdown in that turn. Display `prepared.plan` separately from actual spending. A pending `prepared.draft` stays on device. Send only `AssistantToolResult.draftReady(call.id)`. Do not expose a save action or success receipt until the Day 3 writer is approved and tested.
 - For explicit playback, send only selected text. The controller owns temporary audio cleanup. Bengali playback depends on an approved, verified persona.
 
 ## Gateway v1
@@ -24,8 +23,7 @@ All content routes use a proxy Bearer session. Responses include `X-Request-ID` 
 | Route | Request | Successful response |
 |---|---|---|
 | GET /healthz | Empty | {"status":"ok"} |
-| GET /api/v1/demo-code | No bearer or body | accessCode only, 30 requests per minute per peer |
-| POST /api/v1/session | JSON accessCode | accessToken, expiresIn (900 seconds) |
+| POST /api/v1/session | JSON with only deviceSecret (32 random bytes encoded as unpadded base64url) | accessToken, expiresIn (900 seconds) |
 | POST /api/v1/revoke | Authenticated, empty | 204 |
 | POST /api/v1/chat | JSON turnId, language, messages | requestId, assistantMessage, finishReason, optional usage |
 | POST /api/v1/transcribe | Multipart file and language, 2 MiB total, mono PCM16 WAV at 16 kHz, up to 25 seconds | requestId, transcript, nullable languageCode, optional languageProbability |
@@ -49,7 +47,13 @@ Append the returned assistantMessage and one matching result. A denial is always
 {"role":"tool","tool_call_id":"c1","content":"{\"status\":\"denied\"}"}
 ```
 
-The approved month example is in `proxy/test/chat.test.ts`. All eight example argument objects and rejection cases live in `proxy/test/tool-cases.json`. The shared result shapes are in `proxy/src/schemas.ts`. Keep local descriptions, notes, vendors, custom tags and record IDs off the result wire.
+An approved preview for the example call would contain the following synthetic values.
+
+```json
+{"ok":true,"scope":"personal","currency":"INR","period":{"start":"2026-12-01","endExclusive":"2027-01-01","asOf":"2026-12-26"},"spentPaise":12345,"budgetPaise":null,"remainingPaise":null,"outstandingPaise":0}
+```
+
+Use the exact preview string as tool content via `decide`. All eight example argument objects and rejection cases live in `proxy/test/tool-cases.json`. The shared result shapes are in `proxy/src/schemas.ts`. Keep local descriptions, notes, vendors, custom tags and record IDs off the result wire.
 
 ### Errors
 
@@ -67,6 +71,6 @@ The adapter expects one bounded base64 WAV with mono 16-bit PCM at 16 kHz. Day 1
 
 ## Runtime access in the Android demo
 
-The app starts with consent off. Use the Personal app bar or Personal Settings to opt in. Choose Use demo code or Autofill and Connect. The Copy control shares only the public code. Settings → Kuber AI → Demo Access Code shows the saved value. Old private records are discarded on migration. After activation the controller keeps the code, short-lived session and consent record in secure storage, bound to the HTTPS origin. Reply language and detection preferences are ordinary local preferences. The app retains one exchange in memory and sends only the reviewed text for each new turn. Tool requests stop locally in this milestone.
+The device stores up to 20 completed exchanges within 64 KiB of origin-bound secure storage. Disable clears consent, session and history, retaining the random installation identity for quota continuity. A restart invalidates gateway tokens. Renewal uses the same local identity. Daily limits count provider attempts across all devices and installations separately. A quota-store failure or revoked provider key produces a sanitized 503. Keep Personal finances accessible offline.
 
-Revocation clears local access even when the gateway is offline. Check the displayed warning if remote revocation fails. Each redeployment invalidates existing tokens. Renew on demand. The public code and Upstash daily counters survive restarts with the same configuration. Disabling AI revokes the current token only. Keep short windows and concurrency limits in memory. Quota-store failure or provider authorization failure returns a sanitized 503 and leaves the local ledger available.
+See `mobile/test/assistant/assistant_device_test.dart` for the two-client HTTP fixture and `assistant_dispatch_test.dart` for ledger data, consent and proposal examples.

@@ -50,6 +50,7 @@ async function readJson(response: Response, cap: number) {
 export function bindUpstream(
   config: Config,
   limits: Limits,
+  subject: string,
   operation: Operation,
   res: ExpressResponse,
   send: typeof fetch = fetch,
@@ -73,7 +74,7 @@ export function bindUpstream(
     res.once("close", cancel);
     const timer = setTimeout(cancel, Math.min(remainingMs, deadline));
     try {
-      await limits.charge(operation);
+      await limits.charge(operation, subject);
       if (abort.signal.aborted || res.destroyed)
         throw new GatewayError("UNAVAILABLE");
       const response = await send("https://api.sarvam.ai" + paths[operation], {

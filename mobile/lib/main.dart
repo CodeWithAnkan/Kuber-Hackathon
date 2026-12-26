@@ -13,6 +13,7 @@ import 'receipt_import.dart';
 
 import 'settings.dart';
 import 'assistant/assistant_config.dart';
+import 'assistant/assistant_onboarding.dart';
 import 'assistant/assistant_screen.dart';
 import 'app_update.dart';
 
@@ -1053,12 +1054,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         _ => const Text('Spending'),
       },
       actions: [
-        if (page == 0 && !_showFamily && _assistant != null)
-          IconButton(
-            tooltip: 'Kuber AI',
-            onPressed: busy ? null : () => _openAssistant(_assistant),
-            icon: const Icon(Icons.auto_awesome_outlined, color: ice),
-          ).withPress(),
         if (inviting)
           IconButton(
             tooltip: 'Close invitation',
@@ -1146,19 +1141,35 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             ? null
             : Padding(
                 padding: const EdgeInsets.only(right: 4),
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: glow,
-                  ),
-                  child: FloatingActionButton(
-                    tooltip: 'Add bill',
-                    shape: const CircleBorder(),
-                    backgroundColor: ice,
-                    foregroundColor: coal,
-                    onPressed: busy ? null : chooseEntry,
-                    child: const Icon(Icons.add, size: 26),
-                  ).withPress(),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!familyHome && _assistant != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(left: 36),
+                        child: AssistantEntryButton(
+                          onPressed: busy
+                              ? null
+                              : () => _openAssistant(_assistant),
+                        ),
+                      ),
+                      const Spacer(),
+                    ],
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: glow,
+                      ),
+                      child: FloatingActionButton(
+                        tooltip: 'Add bill',
+                        shape: const CircleBorder(),
+                        backgroundColor: ice,
+                        foregroundColor: coal,
+                        onPressed: busy ? null : chooseEntry,
+                        child: const Icon(Icons.add, size: 26),
+                      ).withPress(),
+                    ),
+                  ],
                 ),
               ),
         body: Container(

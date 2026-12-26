@@ -13,7 +13,8 @@ const count = z
   .pipe(z.int().nonnegative());
 const configuration = z.object({
   SARVAM_API_KEY: z.string().regex(/^[!-~]+$/),
-  PUBLIC_DEMO_CODE: z.string().regex(/^KUBER-[A-Z0-9-]{4,24}$/),
+  DAILY_DEVICE_LIMIT: count.default(100),
+  DAILY_GLOBAL_LIMIT: count,
   UPSTASH_REDIS_REST_URL: z
     .string()
     .regex(/^https:\/\/[a-z0-9-]+\.upstash\.io\/?$/)
@@ -35,8 +36,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   const url = data.UPSTASH_REDIS_REST_URL;
   const token = data.UPSTASH_REDIS_REST_TOKEN;
   if (
-    data.PUBLIC_DEMO_CODE === data.SARVAM_API_KEY ||
-    data.PUBLIC_DEMO_CODE === token ||
     Boolean(url) !== Boolean(token) ||
     ((env.RENDER === "true" || env.NODE_ENV === "production") && !url)
   ) {
@@ -45,7 +44,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   return {
     port: data.PORT,
     apiKey: data.SARVAM_API_KEY,
-    publicCode: data.PUBLIC_DEMO_CODE,
+    deviceLimit: data.DAILY_DEVICE_LIMIT,
+    globalLimit: data.DAILY_GLOBAL_LIMIT,
     quota: url && token ? { url: new URL(url).origin, token } : undefined,
     daily: {
       chat: data.DAILY_CHAT_LIMIT,

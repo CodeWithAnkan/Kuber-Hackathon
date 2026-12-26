@@ -13,11 +13,9 @@ export class Limits {
   constructor(
     private daily: Record<Operation, number>,
     private now: () => number,
-    private reserve?: (
-      op: Operation,
-      day: number,
-      max: number,
-    ) => Promise<void>,
+    private reserve?: (keys: string[], caps: number[]) => Promise<void>,
+    private deviceLimit = 100,
+    private globalLimit = 100,
   ) {}
   private check(key: string, max: number, ms: number) {
     const time = this.now();
@@ -38,13 +36,10 @@ export class Limits {
         Math.ceil((bucket.until - time) / 1000),
       );
   }
-  demo(ip: string) {
-    this.check("demo:" + ip, 30, 60000);
-  }
   redeem(ip: string) {
     this.check("redeem:" + ip, 5, 600000);
   }
-  // Retain only an opaque key and start time through the demo session lifetime.
+  // Retain only an opaque key and start time through the session lifetime.
   chatDeadline(id: string, turnId: string) {
     const key = createHash("sha256")
       .update(id + ":" + turnId)
@@ -75,15 +70,32 @@ export class Limits {
       else this.active.delete(id);
     };
   }
-  charge(op: Operation) {
+  private devices = new Map<string, number>();
+  private total = 0;
+  charge(op: Operation, subject = "local") {
     const day = Math.floor(this.now() / 86400000);
     if (this.day !== day) {
       this.day = day;
+      this.devices.clear();
+      this.total = 0;
       this.used = { chat: 0, transcribe: 0, speak: 0 };
     }
-    if (this.used[op] >= this.daily[op])
+    const count = this.devices.get(subject) ?? 0;
+    if (
+      this.used[op] >= this.daily[op] ||
+      count >= this.deviceLimit ||
+      this.total >= this.globalLimit
+    )
       throw new GatewayError("QUOTA_EXHAUSTED");
-    if (this.reserve) return this.reserve(op, day, this.daily[op]);
+    if (this.reserve) {
+      const prefix = "kuber:demo:daily:" + day + ":";
+      return this.reserve(
+        [prefix + "device:" + subject, prefix + "global", prefix + op],
+        [this.deviceLimit, this.globalLimit, this.daily[op]],
+      );
+    }
+    this.devices.set(subject, count + 1);
+    this.total++;
     this.used[op]++;
   }
 }

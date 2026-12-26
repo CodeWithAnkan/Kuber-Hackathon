@@ -1,42 +1,38 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kuberai_mobile/assistant/assistant_config.dart';
 import 'package:kuberai_mobile/assistant/assistant_controller.dart';
-import 'package:kuberai_mobile/assistant/assistant_credentials.dart';
+import 'package:kuberai_mobile/assistant/assistant_device.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_preferences.dart';
-import 'package:kuberai_mobile/assistant/assistant_transport.dart';
 
-import 'demo_fixture.dart';
-
-class TestStore implements AssistantCredentials, AssistantPreferences {
-  bool on = false;
-  bool failClear = false, failSave = false;
-  AssistantSession? current;
-  String? savedCode;
+class TestStore implements FlutterSecureStorage, AssistantPreferences {
+  final values = <String, String>{};
+  bool failSave = false, failClear = false;
+  bool get on => values.containsKey('kuber.ai.session');
   AssistantLanguage selected = AssistantLanguage.english;
   bool automatic = true;
-  @override
-  Uri get origin => Uri.https('test.invalid');
-  @override
-  Future<({bool enabled, AssistantSession? session, String? code})> load(
-    DateTime now,
-  ) async => (enabled: on, session: current, code: savedCode);
-  @override
-  Future<void> save(AssistantSession? session, {String? code}) async {
-    if (failSave && session != null) throw StateError("storage");
-    on = true;
-    current = session;
-    savedCode = code;
-  }
 
   @override
-  Future<void> clear() async {
-    if (failClear) throw StateError("storage");
-    on = false;
-    current = null;
-    savedCode = null;
+  dynamic noSuchMethod(Invocation i) {
+    final key = i.namedArguments[#key] as String;
+    if (i.memberName == #read) return Future<String?>.value(values[key]);
+    if (i.memberName == #write) {
+      if (failSave && key == 'kuber.ai.session') throw StateError('storage');
+      values[key] = i.namedArguments[#value] as String;
+    } else if (i.memberName == #delete) {
+      if (failClear) throw StateError('storage');
+      values.remove(key);
+    } else {
+      return super.noSuchMethod(i);
+    }
+    return Future<void>.value();
   }
 
   @override
@@ -54,72 +50,85 @@ class TestStore implements AssistantCredentials, AssistantPreferences {
   }
 }
 
-class TestGateway implements AssistantTransport {
-  int lookups = 0;
-  bool serviceDown = false;
-  @override
-  Future<String> demoCode() async {
-    lookups++;
-    if (offline) throw const AssistantFailure(FailureCode.offline);
-    return syntheticDemoCode;
-  }
-
+class TestGateway {
   final requests = <ChatTurn>[];
-  int redemptions = 0, revocations = 0;
-  bool offline = false;
-  int rejected = 0;
-  bool withdrawn = false;
+  int redemptions = 0, revocations = 0, rejected = 0;
+  bool offline = false, serviceDown = false, withdrawn = false;
   Completer<AssistantSession>? refreshing;
   Completer<AssistantReply>? pending;
-  @override
-  Future<AssistantSession> redeemSession(String code) async {
-    redemptions++;
-    if (refreshing != null) return refreshing!.future;
-    if (withdrawn || code == 'used')
-      throw const AssistantFailure(FailureCode.forbidden);
-    return AssistantSession(
-      'test',
-      DateTime.now().add(const Duration(minutes: 15)),
+  http.Client create() => MockClient((r) async {
+    http.Response json(Object data, [int status = 200]) => http.Response(
+      jsonEncode(data),
+      status,
+      headers: {'content-type': 'application/json', 'x-request-id': 'id'},
     );
-  }
-
-  @override
-  Future<void> revokeSession() async {
-    revocations++;
-    if (offline) throw const AssistantFailure(FailureCode.offline);
-  }
-
-  @override
-  Future<AssistantReply> chat(ChatTurn turn) async {
-    requests.add(turn);
-    if (serviceDown) throw const AssistantFailure(FailureCode.unavailable);
-    if (rejected-- > 0) throw const AssistantFailure(FailureCode.authRequired);
-    if (offline) throw const AssistantFailure(FailureCode.offline);
-    return pending?.future ??
-        AssistantReply(
-          'test',
-          AssistantMessage('Start with a weekly limit.'),
-          'stop',
-        );
-  }
-
-  @override
-  void cancel() {}
-  @override
-  Future<Transcript> transcribe(VoiceClip clip, String language) =>
-      throw UnsupportedError('unexpected audio');
-  @override
-  Future<SpeechAudio> speak(String text, String language) =>
-      throw UnsupportedError('unexpected playback');
+    if (r.url.path.endsWith('/session')) {
+      redemptions++;
+      final body = jsonDecode(r.body) as Map;
+      expect(body.keys, ['deviceSecret']);
+      expect(body['deviceSecret'], hasLength(43));
+      if (offline) throw http.ClientException('offline');
+      if (withdrawn) return json({}, 403);
+      if (refreshing != null) await refreshing!.future;
+      return json({'accessToken': 'token$redemptions', 'expiresIn': 900});
+    }
+    expect(r.headers['authorization'], isNotNull);
+    if (r.url.path.endsWith('/revoke')) {
+      revocations++;
+      if (offline) throw http.ClientException('offline');
+      return http.Response('', 204);
+    }
+    final body = jsonDecode(utf8.decode(r.bodyBytes));
+    final message = body['messages'].single;
+    expect(message['role'], 'user');
+    requests.add(
+      ChatTurn(body['turnId'], body['language'], [
+        UserMessage(message['content']),
+      ]),
+    );
+    if (offline) throw http.ClientException('offline');
+    if (serviceDown) return json({}, 503);
+    if (rejected-- > 0)
+      return json({
+        'error': {'code': 'AUTH_REQUIRED', 'requestId': 'id'},
+      }, 401);
+    final response =
+        await (pending?.future ??
+            Future.value(
+              AssistantReply(
+                'test',
+                AssistantMessage('Start with a weekly limit.'),
+                'stop',
+              ),
+            ));
+    return json({
+      'requestId': 'test',
+      'assistantMessage': response.assistantMessage.toJson(),
+      'finishReason': response.finishReason,
+    });
+  });
 }
 
-AssistantController assistantFor(TestStore store, TestGateway gateway) =>
-    AssistantController(
-      AssistantConfig.resolve(enabled: true, url: 'https://test.invalid')!,
-      credentials: store,
-      preferences: store,
-      transport: gateway,
-    );
+AssistantController assistantFor(
+  TestStore store,
+  TestGateway gateway, {
+  DateTime Function() now = DateTime.now,
+}) {
+  final config = AssistantConfig.resolve(
+    enabled: true,
+    url: 'https://test.invalid',
+  )!;
+  return AssistantController(
+    config,
+    preferences: store,
+    device: AssistantDevice(
+      config,
+      now: now,
+      storage: store,
+      createClient: gateway.create,
+    ),
+  );
+}
 
 void main() {
   late TestStore store;
@@ -132,21 +141,13 @@ void main() {
     await controller.load();
   });
   tearDown(() => controller.dispose());
-  Future<void> start() async {
-    await controller.enable();
-    await controller.unlock('synthetic');
-  }
-
-  test('disabled sends nothing and consent alone never redeems', () async {
-    await controller.unlock('synthetic');
-    await controller.send('hello');
-    await controller.enable();
+  Future<void> start() => controller.enable(consentGranted: true);
+  test('disabled and declined consent never contact the gateway', () async {
+    await controller.enable(consentGranted: false);
     await controller.send('hello');
     expect(gateway.redemptions, 0);
     expect(gateway.requests, isEmpty);
-    await controller.unlock('used');
-    expect(controller.stage, AssistantStage.locked);
-    expect(store.current, isNull);
+    expect(store.on, isFalse);
   });
   test('language persists, each turn sends one reviewed message', () async {
     await start();
@@ -172,6 +173,7 @@ void main() {
       await start();
       final delayed = gateway.pending = Completer<AssistantReply>();
       final first = controller.send('first');
+      await Future<void>.delayed(Duration.zero);
       await controller.send('duplicate');
       controller.cancel();
       delayed.complete(AssistantReply('id', AssistantMessage('stale'), 'stop'));
@@ -213,8 +215,7 @@ void main() {
     expect(gateway.requests, hasLength(1));
     await controller.disable();
     expect(gateway.revocations, 1);
-    expect(store.current, isNull);
-    expect(store.on, false);
+    expect(store.on, isFalse);
     expect(controller.question, isNull);
     expect(controller.notice, contains('revocation'));
   });
@@ -245,7 +246,10 @@ void main() {
     'expired token after restart renews lazily without a second prompt',
     () async {
       await start();
-      store.current = null;
+      final key = 'kuber.ai.session';
+      final record = jsonDecode(store.values[key]!);
+      record['expiry'] = DateTime.utc(2000).toIso8601String();
+      store.values[key] = jsonEncode(record);
       final next = assistantFor(store, gateway);
       addTearDown(next.dispose);
       await next.load();
@@ -254,22 +258,20 @@ void main() {
       await next.send('question');
       expect(gateway.redemptions, 2);
       expect(gateway.requests, hasLength(1));
-      expect(store.savedCode, 'synthetic');
+      expect(store.on, isTrue);
       await next.disable();
-      expect(store.savedCode, isNull);
+      expect(store.on, isFalse);
     },
   );
-  test('withdrawn code locks only AI and retains the last exchange', () async {
+  test('renewal failure keeps the last exchange and consent', () async {
     await start();
     await controller.send('first');
     gateway.rejected = 1;
     gateway.withdrawn = true;
-    await controller.send('second');
-    expect(store.current, isNull);
-    expect(store.savedCode, isNull);
-    expect(controller.stage, AssistantStage.locked);
+    await controller.send('next');
+    expect(controller.active, true);
     expect(controller.question, 'first');
-    expect(gateway.requests, hasLength(2));
+    expect(store.on, true);
   });
   test(
     'logout during renewal cannot restore access or resubmit work',
@@ -289,17 +291,16 @@ void main() {
       );
       await work;
       expect(gateway.requests, hasLength(1));
-      expect(store.savedCode, isNull);
+      expect(store.on, isFalse);
       expect(controller.stage, AssistantStage.disabled);
     },
   );
   test('failed secure write revokes the newly issued token', () async {
-    await controller.enable();
     store.failSave = true;
-    await controller.unlock('synthetic');
+    await start();
     expect(gateway.revocations, 1);
     expect(controller.active, false);
-    expect(store.current, isNull);
+    expect(store.on, isFalse);
   });
   test(
     'retry after a failed disable removes the token before any restore',
@@ -311,61 +312,31 @@ void main() {
       store.failClear = false;
       await controller.load();
       expect(controller.stage, AssistantStage.disabled);
-      expect(store.current, isNull);
+      expect(store.on, isFalse);
     },
   );
   test(
     'expiry during a request keeps the reply and renews only on next send',
     () async {
       var time = DateTime.utc(2026, 12, 25);
-      store.on = true;
-      store.savedCode = 'synthetic';
-      store.current = AssistantSession(
-        'valid',
-        time.add(const Duration(seconds: 20)),
-      );
-      final client = AssistantController(
-        controller.config,
-        transport: gateway,
-        credentials: store,
-        preferences: store,
-        now: () => time,
-      );
+      final client = assistantFor(store, gateway, now: () => time);
       addTearDown(client.dispose);
       await client.load();
+      await client.enable(consentGranted: true);
       final reply = gateway.pending = Completer<AssistantReply>();
       final first = client.send('before expiry');
-      time = time.add(const Duration(seconds: 25));
+      time = time.add(const Duration(minutes: 16));
       reply.complete(AssistantReply('id', AssistantMessage('on time'), 'stop'));
       await first;
       expect(client.answer, 'on time');
-      expect(gateway.redemptions, 0);
+      expect(gateway.redemptions, 1);
       gateway.pending = null;
       await client.send('after expiry');
-      expect(gateway.redemptions, 1);
+      expect(gateway.redemptions, 2);
       expect(gateway.requests, hasLength(2));
       expect(client.answer, contains('weekly'));
     },
   );
-  test('legacy token can finish and requests code once after expiry', () async {
-    store.on = true;
-    store.current = AssistantSession(
-      'legacy',
-      DateTime.now().add(const Duration(minutes: 1)),
-    );
-    final client = assistantFor(store, gateway);
-    addTearDown(client.dispose);
-    await client.load();
-    await client.send('before');
-    gateway.rejected = 1;
-    await client.send('next');
-    expect(client.stage, AssistantStage.locked);
-    expect(client.question, 'before');
-    expect(gateway.redemptions, 0);
-    await client.unlock('synthetic');
-    expect(store.savedCode, 'synthetic');
-    expect(client.question, 'before');
-  });
   test(
     'revoked provider key preserves access and last exchange without retry',
     () async {
@@ -378,7 +349,7 @@ void main() {
       expect(controller.notice, contains('unavailable'));
       expect(controller.question, 'hello');
       expect(controller.active, isTrue);
-      expect(store.savedCode, isNotNull);
+      expect(store.on, isTrue);
     },
   );
   test('preview masks common identifiers and preserves amounts', () {

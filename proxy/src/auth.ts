@@ -6,25 +6,18 @@ import type { Operation } from "./config.js";
 const lifetime = 900;
 export class Sessions {
   readonly #key = randomBytes(32);
-  // Per-boot subjects group quota windows without exposing the allowlisted hash.
-  readonly #subject = randomUUID();
-  readonly #digest: string;
   readonly #revoked = new Map<string, number>();
-  constructor(
-    publicCode: string,
-    private now: () => number,
-  ) {
-    this.#digest = createHash("sha256").update(publicCode).digest("hex");
-  }
-  async redeem(accessCode: string) {
-    const digest = createHash("sha256").update(accessCode).digest("hex");
-    if (digest !== this.#digest) throw new GatewayError("FORBIDDEN");
+  constructor(private now: () => number) {}
+  async redeem(deviceSecret: string) {
+    const subject = createHash("sha256")
+      .update("kuber:installation:" + deviceSecret)
+      .digest("hex");
     const issued = Math.floor(this.now() / 1000);
     const accessToken = await new SignJWT({
       scope: ["chat", "transcribe", "speak"],
     })
       .setProtectedHeader({ alg: "HS256" })
-      .setSubject(this.#subject)
+      .setSubject(subject)
       .setJti(randomUUID())
       .setIssuer("kuber")
       .setAudience("assistant")

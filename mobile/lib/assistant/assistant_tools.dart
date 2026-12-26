@@ -72,16 +72,19 @@ final class SavingsArguments extends ToolArguments {
   final List<SavingsCut> cuts;
 }
 
-abstract interface class AssistantTools {
-  Future<
-    ({
-      ConsentSnapshot? snapshot,
-      DraftBatch? draft,
-      SavingsPlan? plan,
-      MonthSummary? summary,
-    })
-  >
-  prepare(String turnId, String callId, ToolArguments arguments);
+typedef PreparedTool = ({
+  ConsentSnapshot? snapshot,
+  DraftBatch? draft,
+  SavingsPlan? plan,
+  MonthSummary? summary,
+});
+
+abstract interface class AssistantReadTools {
+  Future<PreparedTool> prepareCall(String turnId, AssistantToolCall call);
+  void discard();
+}
+
+abstract interface class AssistantTools implements AssistantReadTools {
   Future<SaveReceipt> saveConfirmed(DraftBatch batch);
 }
 
@@ -212,4 +215,27 @@ ToolArguments validateTool(AssistantToolCall call, DateTime today) {
         }),
       );
   }
+}
+
+/// A signature ignores JSON key order, whitespace and the provider's call ID.
+String toolSignature(AssistantToolCall call, ToolArguments args) {
+  return jsonEncode([
+    call.name,
+    ...switch (args) {
+      SummaryArguments() => [args.month, args.previousMonth],
+      ExpenseArguments() => [
+        day(args.date),
+        args.vendor,
+        for (final i in args.items) [i.description, i.category, i.amountPaise],
+      ],
+      SavingsArguments() => [
+        args.month,
+        args.targetPaise,
+        for (final c
+            in (args.cuts.toList()
+              ..sort((a, b) => a.category.compareTo(b.category))))
+          [c.category, c.proposedReductionPaise],
+      ],
+    },
+  ]);
 }

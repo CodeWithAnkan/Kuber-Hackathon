@@ -4,6 +4,7 @@ import '../carbon.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
 import 'assistant_settings.dart';
+import 'assistant_onboarding.dart';
 
 Future<void> openAssistant(
   BuildContext context,
@@ -92,6 +93,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (c.stage == AssistantStage.disabled ||
+        c.stage == AssistantStage.activating) {
+      return AssistantOnboarding(c);
+    }
     final sending = c.stage == AssistantStage.sending;
     final changing = c.stage == AssistantStage.changing;
     return PopScope(
@@ -102,7 +107,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           actions: [
             if (c.active)
               IconButton(
-                tooltip: 'Clear chat',
+                tooltip: 'Dismiss current exchange',
                 onPressed: _clear,
                 icon: const Icon(Icons.delete_outline),
               ),
@@ -146,20 +151,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         onPressed: c.load,
                         child: const Text('Retry secure storage'),
                       )
-                    else if (c.stage == AssistantStage.disabled)
-                      AssistantAccess(c)
                     else if (settings && c.active) ...[
                       AssistantSettings(c),
                       const SizedBox(height: 12),
                       FilledButton(
                         onPressed: () => setState(() => settings = false),
                         child: const Text('Open chat'),
-                      ),
-                    ] else if (!c.active) ...[
-                      AssistantAccess(c),
-                      TextButton(
-                        onPressed: c.disable,
-                        child: const Text('Disable Kuber AI'),
                       ),
                     ] else
                       ..._chat(sending),
@@ -214,7 +211,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (c.answer case final value?) ...[
       _bubble('Kuber AI', value),
       const Text(
-        'Check AI suggestions before acting. Nothing has been saved.',
+        'Check AI suggestions before acting. No ledger entries have been saved.',
         style: caption,
       ),
     ],

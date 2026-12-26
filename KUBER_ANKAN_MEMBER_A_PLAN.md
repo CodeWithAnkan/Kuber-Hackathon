@@ -2,7 +2,7 @@
 **Owner:** Ankan Chatterjee · **Role:** Backend, AI contracts, local financial tools and security
 **Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 progress](docs/hackathon/day-1.md)
 
-**26 December restart** — Follow the [configuration checklist](docs/hackathon/day-1.md#first-task-tomorrow) before new implementation. Confirm durable counters and deployment prerequisites first. The gateway, text UI, speech adapter and release scripts are implemented locally. After separate Day 2 approval, start the Personal ledger read dispatcher and reconcile results with Analytics before enabling the controller loop.
+**26 December update** — Start with the [Member A checklist](docs/hackathon/day-2.md) and [Ayush integration guide](docs/hackathon/api-contract.md). Anonymous activation and opt-in local history supersede the Day 1 flow. Ankan completed the glowing Personal Home button, Stitch onboarding, privacy opt-in, automatic activation, secure persistence, renewal and revocation. Ayush may restyle these without changing authentication logic.
 
 ## Revised ownership — takes precedence over master plan
 
@@ -20,7 +20,7 @@ Build the shared secure service, 105B and Saaras integrations, and typed device-
 - Use the root injected Personal Ledger, existing Carbon & Ice theme, schema v8, integer paise and existing atomic save path. No new finance DB, Family reads/shares, automatic ledger writes, model-generated SQL, unrelated redesigns, backup changes or signing/release changes.
 - Ankan works on `feature/sarvam-ai-integration-ankan`. Confirm Ayush's branch and the integration target with the team. Use small PRs and review each other's changes. Coordinate shared contract changes before implementation.
 - Day 1 handoff: Ankan publishes the agreed DTOs, transport/tool interface and synthetic examples, including fake-compatible method signatures. Ayush consumes these without re-defining DTOs or endpoint contracts; he implements the agreed speak endpoint. If real proxy is not ready, Ayush uses a fake implementation in tests/dev only, clearly marked. Never present mocks as live AI.
-- Ankan owns shared mobile network transport (including session/revoke and the speak client method), local tool dispatch, finance adapter, draft persistence, shared proxy infrastructure, Sarvam 105B and Saaras v4. Ayush owns the Bulbul v4 Flash upstream integration and TTS endpoint/tests. Ayush owns controller orchestration (tool loop), consent UI, preferences/credential storage, voice/UI and app navigation. This clarifies the overlapping “tool loop” item in the master timeline: Ankan supplies the validated primitives and bounds; Ayush calls them and controls state. Any changes in signatures or file ownership require joint agreement.
+- Ankan owns shared mobile network transport (including session/revoke and the speak client method), local tool dispatch, finance adapter, draft persistence, shared proxy infrastructure, Sarvam 105B and Saaras v4. Ayush owns the Bulbul v4 Flash upstream integration and TTS endpoint/tests. Ayush owns controller tool orchestration, financial disclosure UI, preferences, voice interactions and remaining Stitch screens. Ankan owns activation and credential storage. This clarifies the overlapping “tool loop” item in the master timeline: Ankan supplies the validated primitives and bounds; Ayush calls them and controls state. Any changes in signatures or file ownership require joint agreement.
 - Ankan owns final edits to README.md/SECURITY.md; Ayush supplies UX/voice/test evidence. Ayush requests changes to contract rather than editing Ankan's files; Ankan requests changes to controller or dependency configuration rather than editing Ayush's files.
 - Daily sync: share PR/commit, changed contract, commands/results, next dependency and blockers. Both must record actual evidence, not fabricated test successes or artificial commit streaks.
 
@@ -73,7 +73,7 @@ flowchart LR
 
 - Voice expense drafts are in-memory, reviewed and saved to Personal only. TTS sends only text selected for read aloud. A locally composed success receipt reflects actual successful writes; never speak "saved" from an unconfirmed proposal.
 
-- No automatic uploads on startup/refresh, no persistent chat by default, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
+- No automatic uploads on startup/refresh, local history only after disclosure and opt-in, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
 
 ## 7. Kuber proxy v1 contract (internal proposal)
 
@@ -82,8 +82,7 @@ All content endpoints require Bearer token minted by proxy, `Cache-Control: no-s
 | Route | Input | Successful output |
 | - | - | - |
 | GET /healthz | none | 200 {status:"ok"}; no model key/proxy environment disclosure |
-| GET /api/v1/demo-code | Public, after opt-in | {accessCode}, rate limited |
-| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; rate-limited authentication with one shared public code |
+| POST /api/v1/session | {deviceSecret} | {accessToken, expiresIn:900} for a consenting installation |
 | POST /api/v1/transcribe | multipart file, language | {requestId, transcript, languageCode, languageProbability?} |
 | POST /api/v1/chat | {turnId, language, messages:[...]} | {requestId, assistantMessage:{role,content,tool_calls?}, finishReason, usage?} |
 | POST /api/v1/speak | {text, language} | binary audio/wav, request ID header |
@@ -144,7 +143,7 @@ proxy/
   src/
     server.ts                   # Express app, TLS behind hosting platform
     config.ts                   # required env validation, no secrets in responses
-    auth.ts                     # demo access code redemption + token validation
+    auth.ts                     # anonymous installation sessions + token validation
     limits.ts                   # per-principal/IP/global budget and throttling
     schemas.ts                  # zod validated requests + response normalization
     tools.ts                    # canonical JSON tool definitions
@@ -239,7 +238,8 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 ```dotenv
 # proxy/.env.example — placeholders only; .env remains ignored
 SARVAM_API_KEY=
-PUBLIC_DEMO_CODE=
+DAILY_DEVICE_LIMIT=100
+DAILY_GLOBAL_LIMIT=0
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
 PORT=8080
@@ -248,15 +248,15 @@ DAILY_STT_LIMIT=100
 DAILY_TTS_LIMIT=100
 ```
 
-Validate the permanent public code and server-only credentials at boot. Never repurpose a private code. Use a per-boot signing key. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
+Validate server-only credentials and daily caps at boot. Use a per-boot signing key. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
 
 ## 9. Security and privacy controls
 
 - Feature flag defaults off; non-secret `AI_PROXY_URL` build define only. Require HTTPS except isolated local debug with explicit debug-only config. No hardcoded bearer/API keys in Dart defines, APK, repo, logs, screenshots, examples, CI or Git history. Use server env secret and rotate on exposure.
 
-- All users can retrieve one permanent public demo code after opting in. Show Copy and Autofill in Kuber and keep access in Settings. Save the code and session in origin-bound secure storage. Renew only on demand with one shared attempt after expiry or verified pre-provider rejection. Preserve drafts and replies on failure. Disabling clears local credentials and revokes this token when possible. Public access can exhaust the shared allowance. The offline ledger remains independent.
+- After consent use `AssistantDevice` for anonymous activation, secure local history and single-flight renewal. Disable clears history and session, attempts revocation and retains only the random installation identity. Keep the offline ledger independent.
 
-- Rate limits apply to the public endpoint (30/min per peer), sessions (5/10 min per peer) and shared demo (10 chat/min, 6 STT/min, 6 TTS/min, 2 concurrent). Keep short windows in memory and reserve UTC daily attempts atomically in Upstash on Render. Store counters only. A quota outage blocks paid requests. Keep the provider key and Redis token server-side.
+- Rate limits apply to sessions (5/10 min per peer) and each installation (10 chat/min, 6 STT/min, 6 TTS/min, 2 concurrent). Keep short windows in memory and reserve UTC daily attempts atomically in Upstash on Render. Store counters only. A quota outage blocks paid requests. Keep the provider key and Redis token server-side.
 
 - No content logs, analytics, crash reports containing text, audio or finance payloads. Only redacted request-id, model, status, elapsed time and token/byte counts. Disable hosting body logging; inspect config. Never store provider responses server-side. Enforce mp/time/character/token limits before calling vendor; allowlist MIME + WAV signature, request parser budgets; close connections on abort, cleanup.
 
@@ -341,7 +341,7 @@ Own shared auth, limits, transport and cross-route security tests; Ayush owns up
 
 - Privacy: mock transport captures payload and proves no Family records/IDs/notes/vendor/loan names/documents, startup with AI disabled makes zero AI network calls, delete/revoke clears session, app-private audio cleanup, no token or finance log.
 
-Add proxy tests for invalid/expired/revoked tokens, concurrent access-code redemption, rate and global cap, fixed model and origin, non-allowed client roles/tools, malformed upstream JSON, oversized/invalid WAV and 2 MiB cap, no content in logs, base64 WAV validation and timeout/cancellation. Test with mocked upstream; no credentials in test files.
+Cover invalid, expired and revoked tokens, concurrent anonymous sessions, rate limits, persistent caps, fixed models and origin, invalid roles or tools, malformed upstream JSON, WAV validation, the 2 MiB limit, log privacy, timeouts and cancellation. Use synthetic providers without live credentials.
 
 ```sh
 # In the separate hackathon repo; add these scripts in proxy/package.json
@@ -360,7 +360,7 @@ flutter test
 
 - [ ] Legitimate consented calls to the three exact model IDs; redacted synthetic evidence.
 - [ ] Session/revoke, expiry, quotas, request/response validation, deadlines, bounded model tool loop contract and no keys on device.
-- [ ] Local totals exactly match Analytics; no schedule-generation side effects or Family data.
+- [x] Synthetic Personal totals match Analytics with paid bills and primary categories. Reads do not generate scheduled bills or access Family data.
 - [ ] Deterministic ₹10,000 reduction example / ₹0 shortfall; higher target returns shortfall; no ledger writes for savings.
 - [ ] Strict draft validation and confirmation-only atomic/idempotent write; failed/cancelled draft creates no transaction.
 - [ ] Tests, analysis, security inspection and known limitations recorded truthfully.

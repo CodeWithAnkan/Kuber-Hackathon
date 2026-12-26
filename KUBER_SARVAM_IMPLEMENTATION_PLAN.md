@@ -1,8 +1,10 @@
 # Kuber × Sarvam AI — Implementation plan for Codex
 
+**26 December update** — Start with the [Member A checklist](docs/hackathon/day-2.md) and [Ayush integration guide](docs/hackathon/api-contract.md). Anonymous activation and opt-in local history supersede the Day 1 flow. Ankan completed the glowing Personal Home button, Stitch onboarding, privacy opt-in, automatic activation, secure persistence, renewal and revocation. Ayush may restyle these without changing authentication logic.
+
 **Track:** Save More Money | **Team:** Ankan Chatterjee + teammate | **Prepared:** 23 December 2026 (IST)\
 **Target:** five development days, 25–29 December; submission buffer on 30 December\
-**Status:** [Day 1 local work complete, hosted configuration and release pending](docs/hackathon/day-1.md#closeout-and-26-december-restart)\
+**Status:** [Day 1 local work complete, rollout and release pending](docs/hackathon/day-1.md#closeout-and-26-december-restart)\
 **Repository:** [CodeWithAnkan/Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon)\
 **Original Kuber audit reference:** `0b52ab2229bc2ddf6dbb0712a08fb7c3c7f279bb` (public GitHub API snapshot)\
 **Baseline:** Android Flutter app, `kuberai_mobile`, version `0.4.2+12`, Apache-2.0.
@@ -105,7 +107,7 @@ flowchart LR
 
 - Voice expense drafts are in-memory, reviewed and saved to Personal only. TTS sends only text selected for read aloud. A locally composed success receipt reflects actual successful writes; never speak "saved" from an unconfirmed proposal.
 
-- No automatic uploads on startup/refresh, no persistent chat by default, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
+- No automatic uploads on startup/refresh, local history only after disclosure and opt-in, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
 
 ## 5. Exact proposed file map
 
@@ -137,7 +139,7 @@ mobile/lib/assistant/
   savings_calculator.dart        # integer-paise projection and checks
   assistant_controller.dart      # Riverpod/controller lifecycle, state machine
   assistant_preferences.dart     # disabled by default, consent version, language
-  assistant_credentials.dart     # origin-bound code and token in secure storage
+  assistant_credentials.dart     # origin-bound consent and token in secure storage
   assistant_voice.dart           # recorder/player abstractions and temp cleanup
   assistant_screen.dart          # chat, status, chips, hold/record UI
   assistant_review.dart          # outbound scope + transaction-review UI
@@ -170,7 +172,7 @@ proxy/
   src/
     server.ts                   # Express app, TLS behind hosting platform
     config.ts                   # required env validation, no secrets in responses
-    auth.ts                     # demo access code redemption + token validation
+    auth.ts                     # anonymous installation sessions + token validation
     limits.ts                   # per-principal/IP/global budget and throttling
     schemas.ts                  # zod validated requests + response normalization
     tools.ts                    # canonical JSON tool definitions
@@ -262,8 +264,7 @@ All content endpoints require Bearer token minted by proxy, `Cache-Control: no-s
 | Route | Input | Successful output |
 | - | - | - |
 | GET /healthz | none | 200 {status:"ok"}; no model key/proxy environment disclosure |
-| GET /api/v1/demo-code | Public, after opt-in | {accessCode}, rate limited |
-| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; rate-limited authentication with one shared public code |
+| POST /api/v1/session | {deviceSecret} | {accessToken, expiresIn:900} for a consenting installation |
 | POST /api/v1/transcribe | multipart file, language | {requestId, transcript, languageCode, languageProbability?} |
 | POST /api/v1/chat | {turnId, language, messages:[...]} | {requestId, assistantMessage:{role,content,tool_calls?}, finishReason, usage?} |
 | POST /api/v1/speak | {text, language} | binary audio/wav, request ID header |
@@ -333,9 +334,9 @@ After confirm, call existing `ledger.spendItems(items, date, vendor: vendor)` wi
 
 - Feature flag defaults off; non-secret `AI_PROXY_URL` build define only. Require HTTPS except isolated local debug with explicit debug-only config. No hardcoded bearer/API keys in Dart defines, APK, repo, logs, screenshots, examples, CI or Git history. Use server env secret and rotate on exposure.
 
-- All users can retrieve one permanent public demo code after opting in. Show Copy and Autofill in Kuber and keep access in Settings. Save the code and session in origin-bound secure storage. Renew only on demand with one shared attempt after expiry or verified pre-provider rejection. Preserve drafts and replies on failure. Disabling clears local credentials and revokes this token when possible. Public access can exhaust the shared allowance. The offline ledger remains independent.
+- After consent use `AssistantDevice` for anonymous activation, secure local history and single-flight renewal. Disable clears history and session, attempts revocation and retains only the random installation identity. Keep the offline ledger independent.
 
-- Rate limits apply to the public endpoint (30/min per peer), sessions (5/10 min per peer) and shared demo (10 chat/min, 6 STT/min, 6 TTS/min, 2 concurrent). Keep short windows in memory and reserve UTC daily attempts atomically in Upstash on Render. Store counters only. A quota outage blocks paid requests. Keep the provider key and Redis token server-side.
+- Rate limits apply to sessions (5/10 min per peer) and each installation (10 chat/min, 6 STT/min, 6 TTS/min, 2 concurrent). Keep short windows in memory and reserve UTC daily attempts atomically in Upstash on Render. Store counters only. A quota outage blocks paid requests. Keep the provider key and Redis token server-side.
 
 - No content logs, analytics, crash reports containing text, audio or finance payloads. Only redacted request-id, model, status, elapsed time and token/byte counts. Disable hosting body logging; inspect config. Never store provider responses server-side. Enforce mp/time/character/token limits before calling vendor; allowlist MIME + WAV signature, request parser budgets; close connections on abort, cleanup.
 
@@ -408,7 +409,7 @@ If behind: remove compare_months, optional shortcuts and advanced languages befo
 
 1. Device fresh install: AI off; no auth/cloud without opt-in. Add normal bill, mark paid, record expense, budget, scan offline invoice and export/restore local backup.
 
-2. Auth: demo access code works only once, invalid/expired token fails closed, quota limits return understandable message, no secrets in APK via strings/secret scan.
+2. Auth: anonymous sessions renew independently, invalid/expired token fails closed, quota limits return understandable message, no secrets in APK via strings/secret scan.
 
 3. Typed query for a known fixture -> 105B calls tool -> exact Kuber totals with evidence period. Change expense, requery sees updated data.
 
@@ -453,7 +454,8 @@ If behind: remove compare_months, optional shortcuts and advanced languages befo
 ```dotenv
 # proxy/.env.example — placeholders only; .env remains ignored
 SARVAM_API_KEY=
-PUBLIC_DEMO_CODE=
+DAILY_DEVICE_LIMIT=100
+DAILY_GLOBAL_LIMIT=0
 UPSTASH_REDIS_REST_URL=
 UPSTASH_REDIS_REST_TOKEN=
 PORT=8080
@@ -462,7 +464,7 @@ DAILY_STT_LIMIT=100
 DAILY_TTS_LIMIT=100
 ```
 
-Validate the permanent public code and server-only credentials at boot. Never repurpose a private code. Use a per-boot signing key. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
+Validate server-only credentials and daily caps at boot. Use a per-boot signing key. Do not use example blank values as working credentials. Choose capped API budget together; verify current account credits, rate limits, billing and models on Sarvam dashboard. No paid calls without team authorization. Document quota/credential setup without secrets.
 
 Flutter run (example only; substitute actual deployed HTTPS URL):
 
@@ -499,7 +501,7 @@ Maintain concise daily notes with real screenshots/test results, product evidenc
 | Dedicated review vs editing BillEditor | Existing BillEditor lacks arbitrary prefilled batch route; reuse persistence API directly, no duplicate financial store. |
 | Node TypeScript proxy | Proposed stack, not in existing repo. Hosting/provider and budget undecided. |
 | Demo access-code auth | Restricted hackathon scope; not full public-user identity or production-grade distributed quotas. |
-| No schema migration | Existing ledger covers all P0 workflows; chat ephemeral. |
+| No schema migration | Existing ledger covers all P0 workflows; bounded opt-in history in secure storage. |
 | Product points | Confirm exact cap/credits/branch scanner and whether named models count individually. |
 | Existing project eligibility | Await organizer reply; public text not definitive. |
 | Bengali TTS persona / account quotas | Verify catalog and live smoke before language claim. |

@@ -1,4 +1,6 @@
 # Kuber × Sarvam AI — Ayush (Member B)
+
+**26 December update** — Start with the [Member A checklist](docs/hackathon/day-2.md) and [Ayush integration guide](docs/hackathon/api-contract.md). Anonymous activation and opt-in local history supersede the Day 1 flow. Ankan completed the glowing Personal Home button, Stitch onboarding, privacy opt-in, automatic activation, secure persistence, renewal and revocation. Ayush may restyle these without changing authentication logic.
 **Owner:** Ayush · **Role:** Flutter experience, controller orchestration, voice and accessibility
 **Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 implemented locally by Ankan, verification and handoff](docs/hackathon/day-1.md#member-b-handoff)
 
@@ -18,7 +20,7 @@ Turn Ankan's secure API and finance tools into a polished multilingual assistant
 - Use the root injected Personal Ledger, existing Carbon & Ice theme, schema v8, integer paise and existing atomic save path. No new finance DB, Family reads/shares, automatic ledger writes, model-generated SQL, unrelated redesigns, backup changes or signing/release changes.
 - Ankan works on `feature/sarvam-ai-integration-ankan`. Confirm Ayush's branch and the integration target with the team. Use small PRs and review each other's changes. Coordinate shared contract changes before implementation.
 - Day 1 handoff: Ankan publishes the agreed DTOs, transport/tool interface and synthetic examples, including fake-compatible method signatures. Ayush consumes these without re-defining DTOs or endpoint contracts; he implements the agreed speak endpoint. If real proxy is not ready, Ayush uses a fake implementation in tests/dev only, clearly marked. Never present mocks as live AI.
-- Ankan owns shared mobile network transport (including session/revoke and the speak client method), local tool dispatch, finance adapter, draft persistence, shared proxy infrastructure, Sarvam 105B and Saaras v4. Ayush owns the Bulbul v4 Flash upstream integration and TTS endpoint/tests. Ayush owns controller orchestration (tool loop), consent UI, preferences/credential storage, voice/UI and app navigation. This clarifies the overlapping “tool loop” item in the master timeline: Ankan supplies the validated primitives and bounds; Ayush calls them and controls state. Any changes in signatures or file ownership require joint agreement.
+- Ankan owns shared mobile network transport (including session/revoke and the speak client method), local tool dispatch, finance adapter, draft persistence, shared proxy infrastructure, Sarvam 105B and Saaras v4. Ayush owns the Bulbul v4 Flash upstream integration and TTS endpoint/tests. Ayush owns controller tool orchestration, financial disclosure UI, preferences, voice interactions and remaining Stitch screens. Ankan owns activation and credential storage. This clarifies the overlapping “tool loop” item in the master timeline: Ankan supplies the validated primitives and bounds; Ayush calls them and controls state. Any changes in signatures or file ownership require joint agreement.
 - Ankan owns final edits to README.md/SECURITY.md; Ayush supplies UX/voice/test evidence. Ayush requests changes to contract rather than editing Ankan's files; Ankan requests changes to controller or dependency configuration rather than editing Ayush's files.
 - Daily sync: share PR/commit, changed contract, commands/results, next dependency and blockers. Both must record actual evidence, not fabricated test successes or artificial commit streaks.
 
@@ -71,7 +73,7 @@ flowchart LR
 
 - Voice expense drafts are in-memory, reviewed and saved to Personal only. TTS sends only text selected for read aloud. A locally composed success receipt reflects actual successful writes; never speak "saved" from an unconfirmed proposal.
 
-- No automatic uploads on startup/refresh, no persistent chat by default, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
+- No automatic uploads on startup/refresh, local history only after disclosure and opt-in, no Family authentication requirement, no background recording, no data-driven model training by Kuber.
 
 ## 7. Kuber proxy v1 contract (internal proposal)
 
@@ -80,8 +82,7 @@ All content endpoints require Bearer token minted by proxy, `Cache-Control: no-s
 | Route | Input | Successful output |
 | - | - | - |
 | GET /healthz | none | 200 {status:"ok"}; no model key/proxy environment disclosure |
-| GET /api/v1/demo-code | Public, after opt-in | {accessCode}, rate limited |
-| POST /api/v1/session | {accessCode} | {accessToken, expiresIn:900}; rate-limited authentication with one shared public code |
+| POST /api/v1/session | {deviceSecret} | {accessToken, expiresIn:900} for a consenting installation |
 | POST /api/v1/transcribe | multipart file, language | {requestId, transcript, languageCode, languageProbability?} |
 | POST /api/v1/chat | {turnId, language, messages:[...]} | {requestId, assistantMessage:{role,content,tool_calls?}, finishReason, usage?} |
 | POST /api/v1/speak | {text, language} | binary audio/wav, request ID header |
@@ -125,7 +126,7 @@ Additional backend files: `proxy/src/routes/speak.ts`, `proxy/src/services/bulbu
 | --- | --- |
 | `mobile/lib/assistant/assistant_controller.dart` | State machine, fake/real transport via injection, bounded validated tool loop, consent, cancellation, draft status, audio playback and errors |
 | `mobile/lib/assistant/assistant_preferences.dart` | Default-off preference, consent version, language and auto-detect |
-| `mobile/lib/assistant/assistant_credentials.dart` | Secure storage of reusable code and short-lived token, expiry, clear on revoke/disable (transport owned by Ankan) |
+| `mobile/lib/assistant/assistant_credentials.dart` | Ankan completed secure activation. Reuse the existing device service. |
 | `mobile/lib/assistant/assistant_voice.dart` | Recorder/player interfaces, lifecycle, app-private WAV capture/cleanup; fake adapters for tests |
 | `mobile/lib/assistant/assistant_screen.dart` | Dedicated assistant chat, chips, mic, text input, cancellation and status |
 | `mobile/lib/assistant/assistant_review.dart` | Consent preview and editable local draft/confirmation sheet |
@@ -191,7 +192,7 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 
 - Feature flag defaults off; non-secret `AI_PROXY_URL` build define only. Require HTTPS except isolated local debug with explicit debug-only config. No hardcoded bearer/API keys in Dart defines, APK, repo, logs, screenshots, examples, CI or Git history. Use server env secret and rotate on exposure.
 
-- All users can retrieve one permanent public demo code after opting in. Show Copy and Autofill in Kuber and keep access in Settings. Save the code and session in origin-bound secure storage. Renew only on demand with one shared attempt after expiry or verified pre-provider rejection. Preserve drafts and replies on failure. Disabling clears local credentials and revokes this token when possible. Public access can exhaust the shared allowance. The offline ledger remains independent.
+- After consent use `AssistantDevice` for anonymous activation, secure local history and single-flight renewal. Disable clears history and session, attempts revocation and retains only the random installation identity. Keep the offline ledger independent.
 
 - Explicit feature disclosure: Sarvam cloud receives audio for STT, text and consented summaries for LLM, and selected response text for TTS; data transmitted to vendor may be retained by it. Do not promise zero retention, zero training or legal compliance; model API data retention/training terms were not confirmed in retrieved docs. Ask Sarvam support for current terms and document them before public rollout. Use synthetic financial data in hackathon demos and live API tests.
 
@@ -203,7 +204,7 @@ REST uses **text**, **language_code**, not target_language_code (which appears i
 
 ## Member B handoff
 
-Ankan completed the 25 December implementation. Review the [closeout and configuration checklist](docs/hackathon/day-1.md#closeout-and-26-december-restart) and [Member B evidence](docs/hackathon/day-1.md#member-b-handoff). Reuse the existing controller, renewing transport, secure activation, plugins and authenticated Bulbul route. After Day 2 approval, start with recording lifecycle tests and editable transcript review. Wait for Ankan’s validated Personal dispatcher before enabling the tool loop.
+Ankan completed the 25 December implementation. Review the [Member B evidence](docs/hackathon/day-1.md#member-b-handoff). Start with the [Day 2 controller handoff](docs/hackathon/day-2.md#start-here-ayush). Reuse the plugins and authenticated Bulbul route. The controller already restores consent and renews sessions through the device service. Connect the Personal dispatcher, consent preview and history controls before voice integration.
 
 ## Daily implementation checklist
 
