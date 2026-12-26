@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
@@ -17,8 +20,10 @@ Future<int?> askBudget(BuildContext context, int? current) {
           initialValue: current == null ? '' : money(current).substring(1),
           autofocus: true,
           validator: (value) {
-            amount = parsePaise(value ?? '');
-            return amount == null ? 'Enter a positive amount in rupees' : null;
+            amount = parsePaise(asciiDigits(value ?? ''));
+            return amount == null
+                ? context.label('Enter a positive amount in rupees')
+                : null;
           },
         ),
       ),
@@ -46,7 +51,7 @@ class HistoryMonthPicker extends StatelessWidget {
     return Row(
       children: [
         IconButton(
-          tooltip: 'Previous month',
+          tooltip: context.label('Previous month'),
           onPressed: () => onMonth(DateTime(month.year, month.month - 1)),
           icon: const Icon(Icons.chevron_left),
         ).withPress(),
@@ -58,7 +63,7 @@ class HistoryMonthPicker extends StatelessWidget {
           ),
         ),
         IconButton(
-          tooltip: 'Next month',
+          tooltip: context.label('Next month'),
           onPressed: next.isAfter(DateTime.now()) ? null : () => onMonth(next),
           icon: const Icon(Icons.chevron_right),
         ).withPress(),
@@ -105,7 +110,7 @@ class _SpendingState extends State<Spending> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Total spent', style: caption),
+              Text(context.label('Total spent'), style: caption),
               const SizedBox(height: 8),
               LedgerAmount(
                 initial: spent,
@@ -120,7 +125,9 @@ class _SpendingState extends State<Spending> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '${money((budget - spent).abs())} ${spent > budget ? "over budget" : "left"} · ${money(budget)} budget',
+                  context.personal.index == 0
+                      ? '${money((budget - spent).abs())} ${spent > budget ? "over budget" : "left"} · ${money(budget)} budget'
+                      : '${context.cash((budget - spent).abs())} ${context.personal.tr(spent > budget ? "over" : "left")} · ${context.personal.tr("budget")} ${context.cash(budget)}',
                   style: caption,
                 ),
               ],
@@ -128,10 +135,13 @@ class _SpendingState extends State<Spending> {
           ),
         ),
         const SizedBox(height: 24),
-        Text('Payment history', style: theme.textTheme.titleLarge),
+        Text(
+          context.label('Payment history'),
+          style: theme.textTheme.titleLarge,
+        ),
         const SizedBox(height: 12),
         if (summary.expenses.isEmpty)
-          const Text('No spending recorded this month.'),
+          Text(context.label('No spending recorded this month.')),
         ..._rows.build(
           scope: month,
           summary: summary,
@@ -144,7 +154,7 @@ class _SpendingState extends State<Spending> {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${displayDate(entry.date)}  ·  ${expenseCaption(entry)}',
+              '${context.personal.date(entry.date)}  ·  ${expenseCaption(context, entry)}',
               style: caption,
             ),
             trailing: Row(
@@ -157,7 +167,7 @@ class _SpendingState extends State<Spending> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      money(entry.paise),
+                      context.cash(entry.paise),
                       style: theme.textTheme.titleMedium,
                     ),
                   ),

@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -21,9 +24,13 @@ Future<bool> confirmScheduleDeletion(
   return await showDialog<bool>(
         context: context,
         builder: (ctx) => LedgerDialog(
-          title: 'Delete schedule for ${item.vendor}?',
-          content: const Text(
-            'Future bills will stop. Existing bills and payments will stay in your ledger.',
+          title: context.personal.index == 0
+              ? 'Delete schedule for ${item.vendor}?'
+              : '${context.label("Delete schedule")} · ${item.vendor}?',
+          content: Text(
+            context.label(
+              'Future bills will stop. Existing bills and payments will stay in your ledger.',
+            ),
           ),
           actions: FormActions(
             cancelLabel: 'Keep',
@@ -63,7 +70,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
         BillSchedule(
           id: id,
           vendor: vendor,
-          paise: parsePaise(amount)!,
+          paise: parsePaise(asciiDigits(amount))!,
           tags: tags.split(','),
           next: next,
           anchor: anchor,
@@ -120,27 +127,30 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
             children: [
               TextFormField(
                 initialValue: vendor,
-                decoration: const InputDecoration(labelText: 'Vendor'),
+                decoration: InputDecoration(labelText: context.label('Vendor')),
                 onChanged: (v) => vendor = v,
-                validator: (v) =>
-                    vendor.trim().isEmpty ? 'Enter a vendor' : null,
+                validator: (v) => vendor.trim().isEmpty
+                    ? context.label('Enter a vendor')
+                    : null,
               ),
               const SizedBox(height: 16),
               RupeeField(
                 initialValue: amount,
                 onChanged: (v) => amount = v,
-                validator: (v) => parsePaise(amount) == null
-                    ? 'Enter a positive amount'
+                validator: (v) => parsePaise(asciiDigits(amount)) == null
+                    ? context.label('Enter a positive amount')
                     : null,
               ),
               const SizedBox(height: 16),
               TextFormField(
                 initialValue: tags,
-                decoration: const InputDecoration(labelText: 'Tags (optional)'),
+                decoration: InputDecoration(
+                  labelText: context.label('Tags (optional)'),
+                ),
                 onChanged: (v) => tags = v,
               ),
               const SizedBox(height: 16),
-              const Text('Repeat', style: caption),
+              Text(context.label('Repeat'), style: caption),
               const SizedBox(height: 8),
               Segments(
                 const ['Monthly', 'Yearly'],
@@ -151,16 +161,25 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.event_outlined),
                 onTap: chooseDate,
-                title: Text('Next due ${shortDate(next)}'),
+                title: Text(
+                  context.personal.index == 0
+                      ? 'Next due ${shortDate(next)}'
+                      : '${context.personal.tr("due")} · ${context.personal.date(day(next))}',
+                ),
               ).withPress(),
               if (anchor > 28)
                 Text(
-                  'Uses day $anchor, or the last day of shorter months.',
+                  context.personal.index == 0
+                      ? 'Uses day $anchor, or the last day of shorter months.'
+                      : context.personal.tr(
+                          'anchor',
+                          context.personal.digits('$anchor'),
+                        ),
                   style: caption,
                 ),
               if (error != null)
                 Text(
-                  error!,
+                  context.label(error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
             ],

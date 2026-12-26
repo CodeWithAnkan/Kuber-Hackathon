@@ -9,7 +9,7 @@ export class Limits {
   private readonly active = new Map<string, number>();
   private readonly turns = new Map<string, number>();
   private day = -1;
-  private used = { chat: 0, transcribe: 0, speak: 0 };
+  private used = { chat: 0, transcribe: 0, speak: 0, translate: 0 };
   constructor(
     private daily: Record<Operation, number>,
     private now: () => number,
@@ -78,7 +78,7 @@ export class Limits {
       this.day = day;
       this.devices.clear();
       this.total = 0;
-      this.used = { chat: 0, transcribe: 0, speak: 0 };
+      this.used = { chat: 0, transcribe: 0, speak: 0, translate: 0 };
     }
     const count = this.devices.get(subject) ?? 0;
     if (

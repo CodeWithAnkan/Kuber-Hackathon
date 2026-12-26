@@ -68,7 +68,7 @@ const definitions = {
     }),
   ],
   propose_savings: [
-    "Suggest cuts for the last completed month based on approved category totals. Use integer paise.",
+    "Suggest cuts for the selected month based on its approved category totals. Use integer paise.",
     z.strictObject({
       month,
       targetPaise: amount.describe(
@@ -121,11 +121,8 @@ export function validateArgs(name: string, raw: string, today: string) {
   if ("currentMonth" in args && args.currentMonth === args.previousMonth)
     throw Error("Duplicate month");
   if (name === "propose_savings") {
-    const { month, cuts } = definitions.propose_savings[1].parse(args);
-    if (
-      age(month) !== 1 ||
-      new Set(cuts.map((c) => c.category)).size !== cuts.length
-    )
+    const { cuts } = definitions.propose_savings[1].parse(args);
+    if (new Set(cuts.map((c) => c.category)).size !== cuts.length)
       throw Error("Invalid cuts");
   }
   return args;

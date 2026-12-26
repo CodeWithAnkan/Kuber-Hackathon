@@ -1,3 +1,7 @@
+import 'assistant_response.dart';
+import 'assistant_config.dart';
+import 'assistant_models.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -7,10 +11,11 @@ typedef LocalExchange = ({
   String question,
   String answer,
   DateTime savedAt,
+  ReplyContent content,
 });
 
 /// Display history only. Never serialize it into ChatTurn. No tool messages,
-/// raw audio, ledger rows or credentials are accepted by this API.
+/// raw audio, session secrets or serialized ledger rows are stored here.
 final class AssistantHistory {
   AssistantHistory(
     Uri origin, {
@@ -32,6 +37,7 @@ final class AssistantHistory {
       return List<LocalExchange>.unmodifiable(
         data.map<LocalExchange>(
           (r) => (
+            content: ReplyContent.decode(r['content'] ?? {}),
             turnId: r['id'] as String,
             question: r['q'] as String,
             answer: r['a'] as String,
@@ -40,6 +46,8 @@ final class AssistantHistory {
         ),
       );
     } on FormatException {
+      return const [];
+    } on ArgumentError {
       return const [];
     } on TypeError {
       return const [];
@@ -61,24 +69,35 @@ final class AssistantHistory {
     required String turnId,
     required String question,
     required String answer,
+    ReplyContent content = const ReplyContent(AssistantLanguage.english),
+    bool replace = false,
   }) => _queue(() async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(turnId) ||
         question.trim().isEmpty ||
         answer.trim().isEmpty)
       throw const FormatException('Invalid chat entry');
     final rows = [...await _read()];
-    if (rows.any((r) => r.turnId == turnId)) return;
-    rows.add((
+    final index = rows.indexWhere((r) => r.turnId == turnId);
+    if (!replace && index >= 0) return;
+    if (replace && index < 0) throw StateError('Conversation expired');
+    final row = (
+      content: content,
       turnId: turnId,
       question: question,
       answer: answer,
-      savedAt: DateTime.now().toUtc(),
-    ));
+      savedAt: index < 0 ? DateTime.now().toUtc() : rows[index].savedAt,
+    );
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
     while (rows.isNotEmpty) {
       final encoded = jsonEncode(
         rows
             .map(
               (r) => {
+                'content': r.content.encode(),
                 'id': r.turnId,
                 'q': r.question,
                 'a': r.answer,
@@ -92,7 +111,16 @@ final class AssistantHistory {
         await _storage.write(key: _key, value: encoded);
         return;
       }
-      rows.removeAt(0);
+      // Never evict a draft that is still awaiting review or recovery.
+      final removable = rows.indexWhere(
+        (r) =>
+            r.turnId != turnId &&
+            r.content.draft?.state != DraftState.editing &&
+            r.content.draft?.state != DraftState.confirming,
+      );
+      if (removable < 0)
+        throw const FormatException('History capacity reached');
+      rows.removeAt(removable);
     }
     throw const FormatException('Chat entry too large');
   });

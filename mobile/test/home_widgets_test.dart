@@ -127,7 +127,7 @@ void main() {
     expect(await widgetSnapshot(ledger, date), partial);
   });
 
-  testWidgets('AI entry follows build flags and stays outside Family', (
+  testWidgets('AI entry follows build flags on the Personal dashboard', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -146,16 +146,6 @@ void main() {
       expect(ai.dy, closeTo(add.dy, 1));
       expect(entry.hitTestable(), findsOneWidget);
     }
-    await tester.tap(find.text('Family').first);
-    await tester.pumpAndSettle();
-    expect(entry, findsNothing);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    expect(find.text('Kuber AI'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Personal').first);
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Kuber AI'), available ? findsOneWidget : findsNothing);

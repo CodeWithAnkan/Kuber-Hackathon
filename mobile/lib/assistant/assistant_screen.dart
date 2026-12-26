@@ -1,19 +1,34 @@
+import 'assistant_strings.dart';
+import 'assistant_response.dart';
+
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../carbon.dart';
+import '../ledger.dart';
+import 'assistant_cards.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
-import 'assistant_settings.dart';
+import 'assistant_models.dart';
 import 'assistant_onboarding.dart';
+import 'assistant_settings.dart';
+import 'assistant_voice.dart';
+import 'assistant_widgets.dart';
 
 Future<void> openAssistant(
   BuildContext context,
   AssistantConfig config, {
+  required Ledger personalLedger,
   bool settings = false,
 }) async {
   final route = MaterialPageRoute<void>(
     allowSnapshotting: false,
-    builder: (_) => AssistantScreen(config: config, settings: settings),
+    builder: (_) => AssistantScreen(
+      config: config,
+      personalLedger: personalLedger,
+      settings: settings,
+    ),
   );
   await Navigator.of(context).push(route);
   await route.completed;
@@ -23,101 +38,328 @@ class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
     super.key,
     required this.config,
+    this.personalLedger,
     this.settings = false,
     this.create,
-  });
+    this.audio,
+  }) : assert(personalLedger != null || create != null);
   final AssistantConfig config;
+  final Ledger? personalLedger;
   final bool settings;
   final AssistantController Function()? create;
+  final VoiceSession Function()? audio;
 
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
 
-class _AssistantScreenState extends State<AssistantScreen> {
+class _AssistantScreenState extends State<AssistantScreen>
+    with WidgetsBindingObserver {
   late final AssistantController c;
+  late final AssistantVoice voice;
   final draft = TextEditingController();
+  final scroll = ScrollController();
+  final focus = FocusNode();
   late bool settings;
   String? reviewed;
+  bool transcript = false;
+  String? detected;
+  bool retry = false;
+  bool get _sending => c.stage == AssistantStage.sending;
+  bool get _ready => c.stage == AssistantStage.ready && !voice.busy;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     settings = widget.settings;
-    c = widget.create?.call() ?? AssistantController(widget.config);
+    c =
+        widget.create?.call() ??
+        AssistantController(
+          widget.config,
+          personalLedger: widget.personalLedger,
+        );
+    voice = AssistantVoice(c, create: widget.audio ?? DeviceVoiceSession.new);
+    if (widget.audio == null) unawaited(DeviceVoiceSession.cleanStaleFiles());
     c.addListener(_changed);
+    voice.addListener(_voiceChanged);
     c.load();
   }
 
   void _changed() {
     if (c.stage == AssistantStage.disabled) {
       settings = false;
-      draft.clear();
+      _resetDraft();
+      voice.forget();
+    }
+    setState(() {});
+  }
+
+  void _voiceChanged() {
+    if ((!voice.busy ? voice.transcript : null) case final Transcript result) {
+      transcript = true;
+      detected = AssistantLanguage.fromCode(result.languageCode)?.label;
+      draft.text = result.transcript;
+      voice.transcript = null;
       reviewed = null;
+      retry = false;
     }
     setState(() {});
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.inactive &&
+        voice.stage == VoiceStage.permission)
+      return;
+    unawaited(voice.cancel());
+    voice.forget();
+    if (_sending) c.cancel();
+  }
+
+  @override
   void dispose() {
-    draft.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    voice.removeListener(_voiceChanged);
+    voice.dispose();
     c.removeListener(_changed);
     c.dispose();
+    draft.dispose();
+    scroll.dispose();
+    focus.dispose();
     super.dispose();
   }
 
-  void _clear() {
-    draft.clear();
+  void _resetDraft() {
     reviewed = null;
-    c.clear();
+    retry = false;
+    transcript = false;
+    draft.clear();
+    voice.error = null;
+  }
+
+  Future<bool> _confirm(String title, String detail, String action) =>
+      showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: Text(detail),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(c.language.tr('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ).then((choice) => choice == true);
+
+  Future<void> _clear({bool disable = false}) async {
+    if (!await _confirm(
+          c.language != AssistantLanguage.english
+              ? c.language.tr(disable ? 'disable' : 'clearHistory')
+              : disable
+              ? 'Disable Kuber AI?'
+              : 'Clear conversation history?',
+          c.language != AssistantLanguage.english
+              ? c.language.tr('clearDetail')
+              : disable
+              ? 'Remove this device’s AI history and revoke its session?'
+              : 'Delete all saved questions and replies on this device? Your Personal ledger stays unchanged.',
+          c.language != AssistantLanguage.english
+              ? c.language.tr(disable ? 'disable' : 'clearHistory')
+              : disable
+              ? 'Disable'
+              : 'Clear history',
+        ) ||
+        !mounted)
+      return;
+    _resetDraft();
+    voice.forget();
+    if (disable) {
+      await c.disable();
+    } else {
+      await c.clear();
+    }
+  }
+
+  Future<void> _record() async {
+    focus.unfocus();
+    if (!await _confirm(
+          c.language == AssistantLanguage.english
+              ? 'Use voice input?'
+              : c.language.tr('record') + '?',
+          c.language != AssistantLanguage.english ? c.language.tr('mic') : 'Stop or reach 25 seconds to send this clip to Sarvam Saaras for transcription. Cancel to discard it. Avoid names, account numbers and contact details. A new transcript replaces the current draft. You review it before sending to chat.',
+          c.language.tr('record'),
+        ) ||
+        !mounted ||
+        !_ready)
+      return;
+    await voice.record();
+  }
+
+  Future<void> _listen(String text, AssistantLanguage lang) async {
+    focus.unfocus();
+    final buffer = StringBuffer();
+    for (final character in text.characters) {
+      if (buffer.length + character.length > 1000) break;
+      buffer.write(character);
+    }
+    final clip = buffer.toString();
+    if (!await _confirm(
+          '${lang.tr('listen')} · ${lang.label}?',
+          lang != AssistantLanguage.english
+              ? lang.tr('speak') + '\n\n' + clip
+              : 'Bulbul v4 Flash uses this ${clip == text ? 'reply' : 'excerpt'} for speech. It may include financial details.\n\n$clip',
+          lang != AssistantLanguage.english ? lang.tr('listen') : 'Play',
+        ) ||
+        !mounted ||
+        !_ready)
+      return;
+    await voice.listen(clip, code: lang.code);
+  }
+
+  void _select(String prompt) {
+    draft.text = prompt;
+    focus.requestFocus();
   }
 
   void _review() {
-    FocusScope.of(context).unfocus();
     final safe = previewText(draft.text);
     if (safe.trim().isEmpty) return;
-    setState(() => reviewed = safe);
+    focus.unfocus();
+    voice.error = null;
+    c.dismissNotice();
+    setState(() {
+      reviewed = safe;
+      retry = false;
+    });
+    if (!safe.contains('[private]')) unawaited(_send(original: draft.text));
   }
 
-  Future<void> _send() async {
+  Future<void> _send({String? original}) async {
     final text = reviewed;
-    if (text == null || c.stage != AssistantStage.ready) return;
-    await c.send(text);
-    if (mounted && reviewed == text && c.notice == null) {
-      setState(() {
-        reviewed = null;
-        draft.clear();
-      });
+    if (text == null || !_ready) return;
+    final sent = await c.send(original ?? text);
+    if (!mounted || reviewed != text) return;
+    setState(() {
+      if (sent) {
+        _resetDraft();
+      } else {
+        retry = true;
+      }
+    });
+    if (sent) _latest();
+  }
+
+  void _latest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) scroll.jumpTo(0);
+    });
+  }
+
+  void _back() {
+    if (voice.busy) {
+      voice.cancel();
+    } else if (_sending) {
+      c.cancel();
+    } else if (reviewed != null) {
+      setState(() => reviewed = null);
+    } else if (transcript) {
+      setState(_resetDraft);
+    } else if (settings) {
+      setState(() => settings = false);
+      _latest();
+    } else {
+      Navigator.maybePop(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (c.stage == AssistantStage.disabled ||
-        c.stage == AssistantStage.activating) {
+        c.stage == AssistantStage.activating)
       return AssistantOnboarding(c);
-    }
-    final sending = c.stage == AssistantStage.sending;
     final changing = c.stage == AssistantStage.changing;
-    return PopScope(
-      canPop: !changing,
+    final intercept =
+        voice.busy || _sending || settings || transcript || reviewed != null;
+    final title = settings
+        ? c.language == AssistantLanguage.english
+              ? 'AI settings'
+              : c.language.tr('settings')
+        : transcript && reviewed == null && !voice.busy
+        ? c.language == AssistantLanguage.english
+              ? 'Review transcript'
+              : c.language.tr('edit')
+        : 'Kuber AI';
+    return PopScope<void>(
+      canPop: !changing && !intercept,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && intercept && !changing) _back();
+      },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(settings ? 'Kuber AI settings' : 'Kuber AI'),
-          actions: [
-            if (c.active)
-              IconButton(
-                tooltip: 'Dismiss current exchange',
-                onPressed: _clear,
-                icon: const Icon(Icons.delete_outline),
+          leading: IconButton(
+            onPressed: changing ? null : _back,
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: heading,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            if (c.active)
+              if (c.active &&
+                  !settings &&
+                  MediaQuery.textScalerOf(context).scale(12) < 17)
+                Text(
+                  c.language.index == 0
+                      ? 'Personal · ${c.language.label}'
+                      : c.language.label,
+                  style: caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+          actions: [
+            if (_ready && !intercept) ...[
+              if (c.exchanges.isNotEmpty)
+                IconButton(
+                  tooltip: c.language == AssistantLanguage.english
+                      ? 'Clear history'
+                      : c.language.tr('clearHistory'),
+                  onPressed: () => _clear(),
+                  icon: const Icon(Icons.delete_outline),
+                ),
               IconButton(
-                tooltip: settings ? 'Back to chat' : 'AI settings',
-                onPressed: sending
-                    ? null
-                    : () => setState(() => settings = !settings),
-                icon: Icon(settings ? Icons.chat_bubble_outline : Icons.tune),
+                tooltip: c.language == AssistantLanguage.english
+                    ? 'AI settings'
+                    : c.language.tr('settings'),
+                onPressed: () {
+                  focus.unfocus();
+                  setState(() => settings = true);
+                },
+                icon: const Icon(Icons.tune),
+              ),
+            ],
+            if (_sending)
+              IconButton(
+                tooltip: c.language == AssistantLanguage.english
+                    ? 'Cancel request'
+                    : c.language.tr('cancel'),
+                onPressed: c.cancel,
+                icon: const Icon(Icons.stop_circle_outlined),
               ),
           ],
         ),
@@ -125,44 +367,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           top: false,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (c.notice case final notice?)
-                      Semantics(
-                        liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: Text(
-                            notice,
-                            style: const TextStyle(color: ice),
-                          ),
-                        ),
-                      ),
-                    if (changing || c.stage == AssistantStage.loading)
-                      const LinearProgressIndicator()
-                    else if (c.stage == AssistantStage.unavailable)
-                      OutlinedButton(
-                        onPressed: c.load,
-                        child: const Text('Retry secure storage'),
-                      )
-                    else if (settings && c.active) ...[
-                      AssistantSettings(c),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () => setState(() => settings = false),
-                        child: const Text('Open chat'),
-                      ),
-                    ] else
-                      ..._chat(sending),
-                  ],
-                ),
-              ),
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: _body(changing),
             ),
           ),
         ),
@@ -170,111 +376,317 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
-  List<Widget> _chat(bool sending) => [
-    Row(
-      children: [
-        const Expanded(child: Text('PERSONAL  /  TEXT', style: caption)),
-        Flexible(child: Text(c.language.label, textAlign: TextAlign.end)),
-      ],
-    ),
-    const SizedBox(height: 14),
-    if (c.question == null && reviewed == null) ...[
-      const Text('What would you like to plan?', style: heading),
-      const SizedBox(height: 8),
-      const Text(
-        'Ask about everyday spending. Each question starts fresh. Your ledger stays on this device.',
-        style: caption,
-      ),
-      const SizedBox(height: 12),
-      for (final prompt in const [
-        'How can I reduce impulse spending?',
-        'Help me build a weekly budget',
-      ])
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Glass(
-            padding: 14,
-            onTap: () => setState(() {
-              draft.text = prompt;
-              reviewed = null;
-            }),
-            child: Row(
-              children: [
-                Expanded(child: Text(prompt)),
-                const Icon(Icons.north_west, size: 18, color: silver),
-              ],
+  Widget _page(List<Widget> children, {Key? key}) => ListView(
+    key: key,
+    padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    children: children,
+  );
+
+  Widget _notice(String message) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Semantics(
+      liveRegion: true,
+      child: Glass(
+        padding: 12,
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                c.language == AssistantLanguage.english ||
+                        scriptOf(message) != null
+                    ? message
+                    : c.language.tr('error'),
+                style: const TextStyle(color: ice, height: 1.4),
+              ),
             ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _body(bool changing) {
+    if (changing || c.stage == AssistantStage.loading)
+      return const Center(child: CircularProgressIndicator());
+    if (c.stage == AssistantStage.unavailable)
+      return _page([
+        if (c.notice != null) _notice(c.notice!),
+        OutlinedButton(
+          onPressed: c.load,
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Retry secure storage'
+                : c.language.tr('retry'),
           ),
         ),
-    ],
-    if (c.question case final value?) _bubble('You', value),
-    if (c.answer case final value?) ...[
-      _bubble('Kuber AI', value),
-      const Text(
-        'Check AI suggestions before acting. No ledger entries have been saved.',
-        style: caption,
-      ),
-    ],
-    const SizedBox(height: 16),
-    if (sending) ...[
-      const LinearProgressIndicator(semanticsLabel: 'Waiting for Kuber AI'),
-      TextButton(onPressed: c.cancel, child: const Text('Cancel request')),
-    ] else if (reviewed case final text?) ...[
-      _bubble('Text to share with Sarvam AI', text),
-      const Text(
-        'Check for names, contact details and account numbers. Automatic masking can miss details.',
-        style: caption,
-      ),
-      const SizedBox(height: 12),
-      FilledButton.icon(
-        onPressed: _send,
-        icon: const Icon(Icons.arrow_upward),
-        label: const Text('Send'),
-      ),
-      TextButton(
-        onPressed: () => setState(() => reviewed = null),
-        child: const Text('Edit message'),
-      ),
-    ] else ...[
-      TextField(
-        controller: draft,
-        autocorrect: false,
-        enableSuggestions: false,
-        minLines: 1,
-        maxLines: 5,
-        maxLength: 2000,
-        enableIMEPersonalizedLearning: false,
-        decoration: const InputDecoration(
-          labelText: 'Ask Kuber AI',
-          hintText: 'Type your question',
+      ]);
+    if (voice.busy) return VoicePanel(voice);
+    if (settings)
+      return _page([
+        if (c.notice != null) _notice(c.notice!),
+        AssistantSettings(
+          c,
+          clear: () => _clear(),
+          disable: () => _clear(disable: true),
         ),
-      ),
-      const SizedBox(height: 8),
-      FilledButton.icon(
-        onPressed: _review,
-        icon: const Icon(Icons.visibility_outlined),
-        label: const Text('Review message'),
-      ),
-      if (c.question != null)
-        TextButton(onPressed: _clear, child: const Text('New question')),
-    ],
-  ];
-
-  Widget _bubble(String label, String body) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Glass(
-      bright: label == 'Kuber AI',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: _back,
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Open chat'
+                : c.language.tr('ask'),
+          ),
+        ),
+      ]);
+    if (c.consent case final snapshot?) return _permission(snapshot);
+    if (_sending)
+      return _page([
+        UserBubble(c.pendingQuestion!),
+        Glass(
+          child: Column(
+            children: [
+              LinearProgressIndicator(
+                semanticsLabel: c.language.index == 0
+                    ? 'Waiting for Kuber AI'
+                    : c.language.tr('wait'),
+              ),
+              SizedBox(height: 14),
+              Text(c.language.tr('wait'), style: caption),
+            ],
+          ),
+        ),
+        TextButton(onPressed: c.cancel, child: Text(c.language.tr('cancel'))),
+      ]);
+    if (reviewed case final message?)
+      return _page([
+        if (c.notice != null) _notice(c.notice!),
+        Text(
+          c.language != AssistantLanguage.english
+              ? c.language.tr('review')
+              : transcript
+              ? 'Review transcript'
+              : 'Review message',
+          style: heading,
+        ),
+        const SizedBox(height: 12),
+        Glass(
+          child: SelectableText(
+            message,
+            style: const TextStyle(color: ice, height: 1.5),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          c.language != AssistantLanguage.english ? c.language.tr('footer') : 'Only this text goes to Sarvam AI. Check for names, phone numbers and account details. Masking can miss them.',
+          style: caption,
+        ),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: c.coolingDown ? null : _send,
+          icon: const Icon(Icons.arrow_upward),
+          label: Text(
+            c.language != AssistantLanguage.english
+                ? (retry ? c.language.tr('retry') : c.language.tr('send'))
+                : retry
+                ? 'Retry'
+                : transcript
+                ? 'Confirm & send'
+                : 'Send',
+          ),
+        ),
+        TextButton(
+          onPressed: () {
+            setState(() => reviewed = null);
+            focus.requestFocus();
+          },
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Edit message'
+                : c.language.tr('edit'),
+          ),
+        ),
+      ]);
+    if (transcript)
+      return _page([
+        if ((voice.error ?? c.notice) case final String error) _notice(error),
+        Text(c.language.tr('review'), style: caption),
+        const SizedBox(height: 14),
+        _field(expanded: true),
+        Text(
+          '${elapsed(voice.seconds)} · ${detected ?? (c.language.index == 0 ? 'Language not detected' : '—')}',
+          style: caption,
+        ),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: _review, child: Text(c.language.tr('send'))),
+        OutlinedButton.icon(
+          onPressed: c.coolingDown ? null : _record,
+          icon: const Icon(Icons.mic),
+          label: Text(
+            c.language == AssistantLanguage.english
+                ? 'Record again'
+                : c.language.tr('record'),
+          ),
+        ),
+        TextButton(onPressed: _back, child: Text(c.language.tr('cancel'))),
+      ]);
+    return LayoutBuilder(
+      builder: (context, box) => Column(
         children: [
-          Text(label, style: caption),
-          const SizedBox(height: 6),
-          SelectableText(
-            body,
-            style: const TextStyle(color: ice, height: 1.45),
+          Expanded(child: _conversation()),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * .68),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                child: Column(
+                  children: [
+                    if ((voice.error ?? c.notice) case final String error)
+                      _notice(error),
+                    _composer(box.maxHeight),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _conversation() {
+    if (c.exchanges.isEmpty)
+      return _page([
+        AssistantWelcome(c, _select),
+        const SizedBox(height: 12),
+        Text(c.language.tr('footer'), style: caption),
+      ]);
+    return ListView.builder(
+      controller: scroll,
+      reverse: true,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      itemCount: c.exchanges.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) return Text(c.language.tr('footer'), style: caption);
+        final row = c.exchanges[c.exchanges.length - index];
+        return Column(
+          key: ValueKey(row.turnId),
+          children: [
+            UserBubble(row.question),
+            ReplyCard(
+              row.answer,
+              listenLabel: row.content.language.tr('listen'),
+              listen: c.coolingDown
+                  ? null
+                  : () => _listen(
+                      row.content.speech(row.answer),
+                      row.content.language,
+                    ),
+              reuse: row.content.draft == null
+                  ? () => _select(row.question)
+                  : null,
+              cards: [
+                for (final report in row.content.reports)
+                  FinancialCard(report, row.content.language),
+                if (row.content.draft != null) DraftCard(row, c),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _permission(ConsentSnapshot snapshot) => SingleChildScrollView(
+    key: ValueKey(snapshot),
+    padding: const EdgeInsets.all(14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (c.pendingQuestion case final question?) UserBubble(question),
+        Glass(
+          radius: 24,
+          padding: 16,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.verified_user_outlined, size: 34),
+              const SizedBox(height: 12),
+              Text(c.activeLanguage.tr('share'), style: heading),
+              const SizedBox(height: 16),
+              FinancialCard(Report.from(snapshot), c.activeLanguage),
+              const SizedBox(height: 20),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 50),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => c.decide(snapshot, true),
+                child: Text(c.activeLanguage.tr('allow')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: () => c.decide(snapshot, false),
+                child: Text(c.activeLanguage.tr('deny')),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _field({bool expanded = false, int lines = 5}) => TextField(
+    controller: draft,
+    focusNode: focus,
+    keyboardType: TextInputType.multiline,
+    textInputAction: TextInputAction.newline,
+    obscureText: false,
+    autofillHints: null,
+    autocorrect: true,
+    enableSuggestions: true,
+    enableIMEPersonalizedLearning: false,
+    minLines: expanded ? 4 : 1,
+    maxLines: expanded ? 9 : lines,
+    maxLength: 2000,
+    decoration: InputDecoration(
+      hintText: c.language.tr('ask'),
+      counterText: expanded ? null : '',
+      filled: expanded,
+      border: expanded ? null : InputBorder.none,
+      enabledBorder: expanded ? null : InputBorder.none,
+      focusedBorder: expanded ? null : InputBorder.none,
+    ),
+  );
+
+  Widget _composer(double height) => Glass(
+    padding: 4,
+    radius: 28,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(child: _field(lines: height < 280 ? 2 : 5)),
+        IconButton(
+          tooltip: c.language == AssistantLanguage.english
+              ? 'Voice input'
+              : c.language.tr('record'),
+          onPressed: c.coolingDown ? null : _record,
+          icon: const Icon(Icons.mic_none),
+        ),
+        ValueListenableBuilder(
+          valueListenable: draft,
+          builder: (context, value, _) => IconButton.filled(
+            tooltip: c.language.tr('send'),
+            onPressed: previewText(value.text).trim().isEmpty ? null : _review,
+            icon: const Icon(Icons.arrow_upward),
+          ),
+        ),
+      ],
     ),
   );
 }

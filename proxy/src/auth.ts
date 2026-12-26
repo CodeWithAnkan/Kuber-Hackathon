@@ -14,7 +14,7 @@ export class Sessions {
       .digest("hex");
     const issued = Math.floor(this.now() / 1000);
     const accessToken = await new SignJWT({
-      scope: ["chat", "transcribe", "speak"],
+      scope: ["chat", "transcribe", "speak", "translate"],
     })
       .setProtectedHeader({ alg: "HS256" })
       .setSubject(subject)

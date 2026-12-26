@@ -1,3 +1,5 @@
+import 'assistant/assistant_strings.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +7,7 @@ import 'carbon.dart';
 import 'dashboard.dart';
 import 'ledger.dart';
 import 'widget_art.dart';
+import 'assistant/assistant_preferences.dart';
 
 const widgetChannel = MethodChannel('kuberai/widgets');
 
@@ -69,6 +72,10 @@ Future<Map<String, Object>> renderWidgets(
       'id': target['id'] as int,
       'image': await art.paint(),
       'description': art.description,
+      if (target['kind'] == 'entry') ...{
+        'expenseLabel': AssistantPreferences.current.value.tr('add'),
+        'billLabel': AssistantPreferences.current.value.tr('addBill'),
+      },
     });
   }
   return {'date': shortDate(now), 'cards': cards};

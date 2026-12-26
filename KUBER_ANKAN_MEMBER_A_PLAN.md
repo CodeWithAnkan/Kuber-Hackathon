@@ -1,4 +1,6 @@
 # Kuber × Sarvam AI — Ankan (Member A)
+
+**26 December scope update** — Ankan is completing both roles. The [finalization checklist](docs/hackathon/day-2.md) supersedes the dates and ownership below for assistant work. It covers the four-model gateway, 11 locales, local savings and confirmed Personal writes. Release and deployment still require separate approval.
 **Owner:** Ankan Chatterjee · **Role:** Backend, AI contracts, local financial tools and security
 **Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 progress](docs/hackathon/day-1.md)
 

@@ -324,7 +324,7 @@
     {
       "name": "propose_savings",
       "args": {
-        "month": "2026-12",
+        "month": "2027-01",
         "targetPaise": 1000000,
         "cuts": [
           {

@@ -1,3 +1,7 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+import 'assistant/assistant_preferences.dart';
+
 import 'package:flutter/foundation.dart'
     show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/services.dart'
@@ -19,9 +23,6 @@ import 'app_update.dart';
 
 import 'carbon.dart';
 import 'dashboard.dart';
-import 'family.dart';
-import 'family_screen.dart';
-import 'family_widgets.dart';
 import 'planning.dart';
 import 'recurring.dart';
 import 'analytics.dart';
@@ -53,6 +54,7 @@ Future<void> _runLedgerJob(
   Future<Object> Function(Ledger) read,
 ) async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AssistantPreferences.restoreLanguage();
   final channel = MethodChannel('kuberai/$name');
   try {
     final ledger = openLedger();
@@ -76,14 +78,26 @@ Future<void> main() async {
   });
   final ledger = openLedger();
   await recoverReceipts(ledger);
+  await AssistantPreferences.restoreLanguage();
   runApp(
     ProviderScope(
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'Kuber',
-        localizationsDelegates: const [KuberDateDelegate()],
-        theme: carbonTheme(),
-        home: LedgerScreen(ledger: ledger),
+      child: ValueListenableBuilder(
+        valueListenable: AssistantPreferences.current,
+        builder: (context, lang, _) => PersonalLanguage(
+          lang,
+          child: MaterialApp(
+            locale: lang.locale,
+            supportedLocales: AssistantLanguage.values.map((l) => l.locale),
+            debugShowCheckedModeBanner: false,
+            title: 'Kuber',
+            localizationsDelegates: const [
+              KuberDateDelegate(),
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            theme: carbonTheme(),
+            home: LedgerScreen(ledger: ledger),
+          ),
+        ),
       ),
     ),
   );
@@ -118,11 +132,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   String? _activeAction;
   Key? _dashboardKey;
   Key? _pageSwitcherKey;
-  FamilyService? _family;
-  final _familyKey = GlobalKey<FamilyScreenState>();
-  bool _openingFamily = false;
-  bool _showFamily = false;
-  String? _seenInvite, _seenFamily, _scanShareTarget;
 
   @override
   void initState() {
@@ -130,8 +139,8 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     widgetChannel.setMethodCallHandler((call) async {
       if (call.method == 'action') _queueAction(call.arguments as String);
     });
+    AssistantPreferences.current.addListener(_refreshWidgetLanguage);
     _initialAction();
-    _openFamilyService();
     syncHomeWidgets(widget.ledger);
     _lifecycle = AppLifecycleListener(
       onResume: () {
@@ -142,46 +151,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     _checkForUpdatesInBackground();
   }
 
-  Future<void> _openFamilyService() async {
-    if (!FamilyService.configured || _openingFamily || _family != null) return;
-    setState(() => _openingFamily = true);
-    try {
-      final service = await FamilyService.open(widget.ledger);
-      if (!mounted) {
-        service?.dispose();
-        return;
-      }
-      if (service == null) return;
-      setState(() => _family = service);
-      service.addListener(_familyLink);
-      _familyLink();
-    } catch (_) {
-      // The Family tab offers retry while the local ledger remains usable.
-    } finally {
-      if (mounted) setState(() => _openingFamily = false);
-    }
-  }
-
-  void _familyLink() {
-    final token = _family?.inviteToken;
-    if (!mounted) return;
-    if (_seenFamily != _family?.familyId)
-      setState(() {
-        _seenFamily = _family?.familyId;
-        _scanShareTarget = null;
-      });
-    if (token == _seenInvite) return;
-    if (token == null) {
-      setState(() => _seenInvite = null);
-      return;
-    }
-    // Schedule the tab change after a pending editor is closed.
-    if (!busy && ModalRoute.isCurrentOf(context) == true) {
-      _seenInvite = token;
-      selectPage(0);
-      setState(() => _showFamily = true);
-    }
-  }
+  void _refreshWidgetLanguage() => syncHomeWidgets(widget.ledger);
 
   Future<void> _initialAction() async {
     try {
@@ -200,7 +170,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     if (!mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
     final action = _pendingAction;
     if (action == null) return;
-    if (_showFamily) setState(() => _showFamily = false);
     _pendingAction = null;
     _activeAction = action;
     try {
@@ -242,9 +211,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               release != null &&
               mounted) {
             _updates.show(
-              'Update ${release.versionName} available',
+              context.personal.index == 0
+                  ? 'Update ${release.versionName} available'
+                  : "${context.label('Update available')} · ${release.versionName}",
               Icons.system_update_outlined,
-              actionLabel: 'View',
+              actionLabel: context.label('View'),
               onAction: settings,
               duration: const Duration(seconds: 5),
             );
@@ -260,11 +231,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
 
   @override
   void dispose() {
+    AssistantPreferences.current.removeListener(_refreshWidgetLanguage);
     widgetChannel.setMethodCallHandler(null);
     _updates.dispose();
     _updateStatus.dispose();
     _lifecycle.dispose();
-    _family?.dispose();
     super.dispose();
   }
 
@@ -284,7 +255,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   void refresh() {
     ref.invalidate(overviewProvider((widget.ledger, month)));
     syncHomeWidgets(widget.ledger);
-    _family?.sync();
   }
 
   Future<void> perform(
@@ -303,8 +273,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (mounted) {
         refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Expense changed. Review it and try again.'),
+          SnackBar(
+            content: Text(
+              context.label('Expense changed. Review it and try again.'),
+            ),
           ),
         );
       }
@@ -312,8 +284,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (mounted) {
         refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Bill changed. Review it and try again.'),
+          SnackBar(
+            content: Text(
+              context.label('Bill changed. Review it and try again.'),
+            ),
           ),
         );
       }
@@ -321,8 +295,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (mounted) {
         refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Schedule changed. Review it and try again.'),
+          SnackBar(
+            content: Text(
+              context.label('Schedule changed. Review it and try again.'),
+            ),
           ),
         );
       }
@@ -330,9 +306,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (mounted) {
         refresh();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Budget changed. Review the updated amount and try again.',
+              context.label(
+                'Budget changed. Review the updated amount and try again.',
+              ),
             ),
           ),
         );
@@ -340,8 +318,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Couldn’t complete this action. Please try again.'),
+          SnackBar(
+            content: Text(
+              context.label('Couldn’t complete this action. Please try again.'),
+            ),
           ),
         );
     } finally {
@@ -358,7 +338,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     ReceiptSource? source,
     bool expense = false,
     bool startBulk = false,
-    DateTime? familyDate,
   }) async {
     final receipt = source == null ? null : await widget.captureReceipt(source);
     if (source != null && receipt == null) return;
@@ -370,20 +349,12 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (!mounted) return;
       final form = BillEditor(
         ledger: widget.ledger,
-        family: _family,
         expense: expense,
-        spentOn: familyDate ?? (page == 1 ? selected : null),
+        spentOn: page == 1 ? selected : null,
         startBulk: startBulk,
-        shareTarget: familyDate != null
-            ? _family?.familyId
-            : page == 2
-            ? _scanShareTarget
-            : null,
         receipt: receipt,
         duplicate: duplicate,
-        fields: familyDate != null && !expense
-            ? Suggestions(due: familyDate)
-            : extractReceipt(receipt?.text ?? ''),
+        fields: extractReceipt(receipt?.text ?? ''),
       );
       final editor = receipt != null
           ? editorRoute<DateTime>(context, form)
@@ -425,7 +396,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }) async {
     final editor = editorRoute<DateTime>(
       context,
-      BillEditor(ledger: widget.ledger, expense: expense, family: _family),
+      BillEditor(ledger: widget.ledger, expense: expense),
     );
     if (fromSheet) {
       await Navigator.of(context)
@@ -472,30 +443,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   });
 
-  Widget _scanSharing(FamilyService family) => FamilyCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FamilyShareOption(
-          name: family.familyName!,
-          value: _scanShareTarget == family.familyId,
-          bulk: false,
-          onChanged: busy
-              ? null
-              : (v) => setState(
-                  () => _scanShareTarget = v ? family.familyId : null,
-                ),
-        ),
-        const SizedBox(height: 16),
-        FamilyButton(
-          'Save Expense',
-          Icons.check_circle_outline,
-          busy ? null : () => perform(() => edit(expense: true)),
-        ),
-      ],
-    ),
-  );
-
   // Remember the last totals shown on Personal across all navigation paths.
   DashboardTotals _initialDashboardTotals(LedgerMonth summary) {
     final previous = _lastDashboardTotals;
@@ -510,7 +457,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       if (i != 1) _calendar = null;
       // A previous Analytics page may still be animating out during rapid taps.
       if (i == 4 && page != 4) _analyticsKey = GlobalKey<AnalyticsState>();
-      if (i != 2) _scanShareTarget = null;
       page = i;
     });
   }
@@ -577,16 +523,22 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            deleting ? 'Which bills should be deleted?' : 'Apply changes to',
+            deleting
+                ? context.label('Which bills should be deleted?')
+                : context.label('Apply changes to'),
             style: heading,
           ),
           const SizedBox(height: 12),
           for (final future in [false, true]) ...[
             if (future) const Divider(height: 1, color: edge),
             ListTile(
-              title: Text(future ? 'This and future bills' : 'This bill only'),
+              title: Text(
+                future
+                    ? context.label('This and future bills')
+                    : context.label('This bill only'),
+              ),
               subtitle: future
-                  ? const Text('Other paid bills are preserved.')
+                  ? Text(context.label('Other paid bills are preserved.'))
                   : null,
               onTap: () {
                 if (ModalRoute.isCurrentOf(ctx) != true) return;
@@ -605,173 +557,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     await editor.completed;
   }
 
-  Future<void> _familyEntry(FamilyJson item, FamilyEntryAction action) async {
-    final family = _family;
-    if (family == null) return;
-    if (!family.canManage(item)) throw StateError('This entry is view only');
-    if (item['owner'] != family.account) {
-      await _manageFormerEntry(family, item, action);
-      return;
-    }
-    final sharedId = item['id'] as String;
-    var operation = family.localOperation(sharedId);
-    if (operation == null) {
-      if (action == FamilyEntryAction.delete) {
-        if (await confirmChange(
-          context,
-          'Delete shared entry?',
-          'Remove this entry from Family spending.',
-          'Delete',
-        )) {
-          await family.removeRemoteEntry(item);
-        }
-        return;
-      }
-      if (!await confirmChange(
-        context,
-        'Edit on this device?',
-        'Add your shared entry to the personal ledger on this device so you can update it.',
-        'Continue',
-      ))
-        return;
-      operation = await family.attachOwnEntry(item);
-      if (!mounted) return;
-      setState(refresh);
-    }
-    if (item['kind'] == 'expense') {
-      final entry = (await widget.ledger.standaloneExpenses())
-          .where((row) => row.operationId == operation)
-          .firstOrNull;
-      if (entry == null)
-        throw StateError('The local entry has changed. Sync Family first.');
-      if (!mounted) return;
-      if (action == FamilyEntryAction.edit) {
-        await perform(() => _editExpense(entry));
-      } else if (action == FamilyEntryAction.delete) {
-        await expenseAction(
-          const LedgerMonth([], [], null),
-          entry,
-          TransactionAction.delete,
-        );
-      }
-      return;
-    }
-    final bill = (await widget.ledger.bills())
-        .where((row) => row.operationId == operation)
-        .firstOrNull;
-    if (bill == null)
-      throw StateError('The local bill has changed. Sync Family first.');
-    if (!mounted) return;
-    switch (action) {
-      case FamilyEntryAction.edit:
-        await billAction(bill, TransactionAction.edit);
-      case FamilyEntryAction.delete:
-        await billAction(bill, TransactionAction.delete);
-      case FamilyEntryAction.undo:
-        await billAction(bill, TransactionAction.undoPayment);
-      case FamilyEntryAction.pay:
-        final date = await _paymentDate();
-        if (date != null && mounted) {
-          await perform(() => widget.ledger.pay(bill.id, date));
-        }
-    }
-  }
-
-  Future<DateTime?> _paymentDate() {
-    final today = DateTime.now();
-    return showDatePicker(
-      context: context,
-      initialDate: today,
-      firstDate: DateTime(1900),
-      lastDate: today,
-    );
-  }
-
-  Future<void> _manageFormerEntry(
-    FamilyService family,
-    FamilyJson item,
-    FamilyEntryAction action,
-  ) async {
-    final data = item['data'] as FamilyJson;
-    Future<void> update(FamilyJson value) =>
-        family.changeRemoteEntry(item, value);
-    switch (action) {
-      case FamilyEntryAction.delete:
-        if (await confirmChange(
-          context,
-          'Delete shared entry?',
-          'Remove this former member’s entry and its comments from Family.',
-          'Delete',
-        )) {
-          await family.removeRemoteEntry(item);
-        }
-      case FamilyEntryAction.pay:
-        final paid = await _paymentDate();
-        if (paid != null) await update({...data, 'date': day(paid)});
-      case FamilyEntryAction.undo:
-        if (await confirmChange(
-          context,
-          'Undo payment?',
-          'This shared bill will become outstanding again.',
-          'Undo',
-        )) {
-          await update({...data, 'date': null});
-        }
-      case FamilyEntryAction.edit:
-        final expense = item['kind'] == 'expense';
-        final name = data['label'] as String, amount = data['paise'] as int;
-        final tags = (data['tags'] as List).cast<String>(),
-            note = data['note'] as String;
-        final date = data['date'] as String?,
-            due = data['due'] as String?,
-            invoice = data['invoice'] as String?;
-        await openEditor(
-          BillEditor(
-            ledger: widget.ledger,
-            expense: expense,
-            saveShared: update,
-            spentOn: DateTime.tryParse(date ?? ''),
-            original: expense
-                ? null
-                : Bill(
-                    0,
-                    name,
-                    amount,
-                    due,
-                    date,
-                    tags,
-                    invoice,
-                    null,
-                    null,
-                    null,
-                    note,
-                  ),
-            originalExpense: expense
-                ? Expense(
-                    null,
-                    name,
-                    amount,
-                    date!,
-                    tags,
-                    note: note,
-                    vendor: data['vendor'] as String?,
-                  )
-                : null,
-            fields: Suggestions(
-              vendor: name,
-              amount: money(amount).substring(1),
-              due: DateTime.tryParse(due ?? ''),
-              invoice: DateTime.tryParse(invoice ?? ''),
-            ),
-          ),
-        );
-    }
-  }
-
   Future<void> _editExpense(Expense entry) => openEditor(
     BillEditor(
       ledger: widget.ledger,
-      family: _family,
       expense: true,
       originalExpense: entry,
       spentOn: DateTime.parse(entry.date),
@@ -801,7 +589,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
           await confirmChange(
             context,
             'Delete expense?',
-            'Remove ${entry.label} (${money(entry.paise)}) from spending on ${displayDate(entry.date)}? This cannot be undone.',
+            context.personal.index == 0
+                ? 'Remove ${entry.label} (${money(entry.paise)}) from spending on ${displayDate(entry.date)}? This cannot be undone.'
+                : '${entry.label} · ${context.cash(entry.paise)} · ${context.personal.date(entry.date)}. ${context.personal.tr('irreversible')}',
             'Delete expense',
           )) {
         await widget.ledger.deleteExpense(entry);
@@ -814,12 +604,14 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     Bill bill,
     TransactionAction action,
   ) => perform(() async {
-    final label = '${bill.vendor} (${money(bill.paise)})';
+    final label = '${bill.vendor} (${context.cash(bill.paise)})';
     if (action == TransactionAction.undoPayment) {
       if (!await confirmChange(
         context,
         'Undo payment?',
-        'Remove the payment for $label from spending and return the bill to outstanding bills?',
+        context.personal.index == 0
+            ? 'Remove the payment for $label from spending and return the bill to outstanding bills?'
+            : '$label · ${context.personal.tr('paid')} → ${context.personal.tr('unpaid')}',
         'Undo payment',
       ))
         return;
@@ -835,7 +627,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       await openEditor(
         BillEditor(
           ledger: widget.ledger,
-          family: _family,
           original: bill,
           includeFuture: future,
           fields: Suggestions(
@@ -853,10 +644,20 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     if (!await confirmChange(
       context,
       'Delete bill?',
-      'Remove $label and any attached receipt.'
-          '${bill.paidOn == null ? "" : " The payment will also be removed from spending."}'
-          '${future ? " This also deletes later unpaid bills and their receipts, and stops the schedule. Other paid bills are kept." : ""}'
-          ' This cannot be undone.',
+      context.personal.index == 0
+          ? 'Remove $label and any attached receipt.'
+                '${bill.paidOn == null ? "" : " The payment will also be removed from spending."}'
+                '${future ? " This also deletes later unpaid bills and their receipts, and stops the schedule. Other paid bills are kept." : ""}'
+                ' This cannot be undone.'
+          : [
+              '$label · ${context.words('bill receipt')}',
+              if (bill.paidOn != null) context.personal.tr('undo'),
+              if (future)
+                context.label('Future bills removed') +
+                    ' ' +
+                    context.personal.tr('kept'),
+              context.personal.tr('irreversible'),
+            ].join('. '),
       'Delete bill',
     ))
       return;
@@ -893,11 +694,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            const Text('Upcoming bills', style: heading),
+            Text(context.label('Upcoming bills'), style: heading),
             ReminderSwitch(refresh: refresh),
             const SizedBox(height: 12),
             if (bills.isEmpty)
-              const Text('No outstanding bills.', style: caption),
+              Text(context.label('No outstanding bills.'), style: caption),
             for (final b in bills)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -922,10 +723,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }
 
   Future<void> _openAssistant(AssistantConfig config) async {
-    if (busy || _showFamily || page != 0) return;
+    if (busy || page != 0) return;
     setState(() => busy = true);
     try {
-      await openAssistant(context, config);
+      await openAssistant(context, config, personalLedger: widget.ledger);
+      if (mounted) refresh();
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -937,9 +739,8 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       MaterialPageRoute<void>(
         allowSnapshotting: false,
         builder: (_) => SettingsScreen(
-          assistantConfig: _showFamily ? null : _assistant,
+          assistantConfig: _assistant,
           updateStatus: _updateStatus,
-          family: _family,
           ledger: widget.ledger,
           onRestore: () {
             _lastDashboardTotals = null;
@@ -961,15 +762,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         ModalRoute.isCurrentOf(context) == true) {
       WidgetsBinding.instance.addPostFrameCallback(_openWidgetTarget);
     }
-    if (_family?.inviteToken != _seenInvite &&
-        !busy &&
-        ModalRoute.isCurrentOf(context) == true) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _familyLink());
-    }
-    final family = _family;
-    final familyHome = page == 0 && _showFamily;
-    const topInset = 76.0;
-    final inviting = familyHome && family?.inviteToken != null;
+    const topInset = 0.0;
     final query = ref.watch(overviewProvider((widget.ledger, month)));
     // Keep the dates and ledger rows together until the requested month arrives.
     if (page == 1 && query.hasValue) {
@@ -1041,46 +834,34 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               ),
               const SizedBox(height: 3),
               Text(
-                inviting ? 'Family Invitation' : greeting,
+                context.label(greeting),
                 style: caption.copyWith(fontWeight: FontWeight.normal),
               ),
             ],
           ),
         ),
-        1 => const Text('Calendar View'),
-        2 => const Text('Scan your bills'),
-        3 => const Text('Budgets'),
-        4 => const Text('Analytics'),
-        _ => const Text('Spending'),
+        1 => Text(context.label('Calendar View')),
+        2 => Text(context.label('Scan your bills')),
+        3 => Text(context.label('Budgets')),
+        4 => Text(context.label('Analytics')),
+        _ => Text(context.label('Spending')),
       },
       actions: [
-        if (inviting)
+        if (page == 0)
           IconButton(
-            tooltip: 'Close invitation',
-            onPressed: family!.dismissInvite,
-            icon: const Icon(Icons.close),
-          ).withPress()
-        else if (page == 0 && !inviting)
-          IconButton(
-            tooltip: 'Settings',
+            tooltip: context.label('Settings'),
             onPressed: busy ? null : settings,
             icon: const Icon(Icons.settings, color: silver),
           ).withPress(),
-        if (page == 0 && !inviting)
+        if (page == 0)
           IconButton(
-            tooltip: familyHome ? 'Search Family' : 'Search ledger',
-            onPressed: busy
-                ? null
-                : familyHome
-                ? family?.familyId == null
-                      ? null
-                      : () => _familyKey.currentState?.browse()
-                : searchLedger,
+            tooltip: context.label('Search ledger'),
+            onPressed: busy ? null : searchLedger,
             icon: const Icon(Icons.search, color: silver),
           ).withPress(),
-        if (page == 0 && !inviting || page == 1)
+        if (page == 0 || page == 1)
           IconButton(
-            tooltip: 'Upcoming bills',
+            tooltip: context.label('Upcoming bills'),
             onPressed: summary == null ? null : () => reminders(summary),
             icon: Badge(
               isLabelVisible:
@@ -1089,16 +870,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               child: const Icon(Icons.notifications_none, color: silver),
             ),
           ).withPress(),
-        if (page == 2 && family?.familyId != null)
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: FamilyPill(
-              'Bulk Entry',
-              onTap: busy
-                  ? null
-                  : () => perform(() => edit(expense: true, startBulk: true)),
-            ),
-          ),
         if (page == 3)
           FilledButton(
             onPressed: summary == null || busy
@@ -1108,11 +879,13 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
-            child: const Text('Set new category limit'),
+            child: Text(context.label('Set new category limit')),
           ).withPress(),
         if (page == 4)
           IconButton(
-            tooltip: 'Share spending summary',
+            tooltip: context.personal.index == 0
+                ? 'Share spending summary'
+                : context.words('spent total'),
             onPressed: () => _analyticsKey?.currentState?.shareSummary(),
             icon: const Icon(Icons.ios_share_outlined, color: silver),
           ).withPress(),
@@ -1121,13 +894,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       ],
     );
     return PopScope(
-      canPop: page == 0 && !familyHome,
+      canPop: page == 0,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && inviting) {
-          family!.dismissInvite();
-        } else if (!popped && familyHome) {
-          setState(() => _showFamily = false);
-        } else if (!popped) {
+        if (!popped) {
           selectPage(page == 5 ? 3 : 0);
         }
       },
@@ -1135,16 +904,15 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         extendBody: true,
         appBar: header,
         resizeToAvoidBottomInset: page != 0,
-        bottomNavigationBar: inviting ? null : IceNav(page, selectPage),
-        floatingActionButton:
-            page != 0 || inviting || (familyHome && family?.familyId == null)
+        bottomNavigationBar: IceNav(page, selectPage),
+        floatingActionButton: page != 0
             ? null
             : Padding(
                 padding: const EdgeInsets.only(right: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!familyHome && _assistant != null) ...[
+                    if (_assistant != null) ...[
                       Padding(
                         padding: const EdgeInsets.only(left: 36),
                         child: AssistantEntryButton(
@@ -1161,7 +929,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                         boxShadow: glow,
                       ),
                       child: FloatingActionButton(
-                        tooltip: 'Add bill',
+                        tooltip: context.label('Add bill'),
                         shape: const CircleBorder(),
                         backgroundColor: ice,
                         foregroundColor: coal,
@@ -1173,19 +941,13 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                 ),
               ),
         body: Container(
-          decoration: familyHome
-              ? familyBackground
-              : const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xff111214),
-                      Color(0xff0b0c0e),
-                      Color(0xff111214),
-                    ],
-                  ),
-                ),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xff111214), Color(0xff0b0c0e), Color(0xff111214)],
+            ),
+          ),
           child: SafeArea(
             bottom: false,
             top: false,
@@ -1200,182 +962,78 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                         context,
                         key: _pageSwitcherKey,
                         child: KeyedSubtree(
-                          key: familyHome
-                              ? const ValueKey('family')
-                              : ValueKey(page),
-                          child: familyHome
-                              ? family == null
-                                    ? FamilyUnavailable(
-                                        topInset: topInset,
-                                        opening: _openingFamily,
-                                        retry: _openFamilyService,
-                                      )
-                                    : FamilyScreen(
-                                        key: _familyKey,
-                                        topInset: topInset,
-                                        family: family,
-                                        openEntry: _familyEntry,
-                                        selectPage: selectPage,
-                                      )
-                              : data.when(
-                                  skipLoadingOnRefresh: true,
-                                  skipLoadingOnReload: true,
-                                  loading: () => const Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                  error: (_, _) => Center(
-                                    child: TextButton(
-                                      onPressed: refresh,
-                                      child: const Text('Retry loading bills'),
-                                    ).withPress(),
-                                  ),
-                                  data: (s) => switch (page) {
-                                    0 => Dashboard(
-                                      topInset: topInset,
-                                      key: _dashboardKey,
-                                      summary: previous ?? s,
-                                      liveTotals: previous == null
-                                          ? null
-                                          : DashboardTotals.from(s),
-                                      initial: _initialDashboardTotals(s),
-                                      pay: busy ? null : pay,
-                                      billAction: billAction,
-                                      expenseAction: (entry, action) =>
-                                          expenseAction(
-                                            previous ?? s,
-                                            entry,
-                                            action,
-                                          ),
-                                      manageSchedule: busy
-                                          ? null
-                                          : manageSchedule,
-                                      history: () => selectPage(5),
-                                      addExpense: expense,
-                                    ),
-                                    1 => ExpenseCalendar(
-                                      selected: calendar?.date ?? selected,
-                                      requested: selected,
-                                      retry: query.hasError ? refresh : null,
-                                      summary: previous ?? s,
-                                      change: (v) {
-                                        setState(() => selected = v);
-                                      },
-                                      log: expense,
-                                      pay: busy ? null : pay,
-                                    ),
-                                    2 => ScanPage(
-                                      busy: busy,
-                                      sharing: family?.familyId == null
-                                          ? null
-                                          : _scanSharing(family!),
-                                      capture: (source) =>
-                                          perform(() => edit(source: source)),
-                                    ),
-                                    3 => Budgets(
-                                      summary: s,
-                                      budget: () => budget(s),
-                                      limit: (name) => limit(s, name),
-                                      history: () => selectPage(5),
-                                    ),
-                                    4 => Analytics(
-                                      key: _analyticsKey,
-                                      ledger: widget.ledger,
-                                      summary: s,
-                                    ),
-                                    _ => Spending(
-                                      month: month,
-                                      summary: s,
-                                      onAction: (entry, action) =>
-                                          expenseAction(s, entry, action),
-                                      onMonth: (value) =>
-                                          setState(() => historyMonth = value),
-                                    ),
-                                  },
+                          key: ValueKey(page),
+                          child: data.when(
+                            skipLoadingOnRefresh: true,
+                            skipLoadingOnReload: true,
+                            loading: () => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                            error: (_, _) => Center(
+                              child: TextButton(
+                                onPressed: refresh,
+                                child: Text(
+                                  context.label('Retry loading bills'),
                                 ),
+                              ).withPress(),
+                            ),
+                            data: (s) => switch (page) {
+                              0 => Dashboard(
+                                topInset: topInset,
+                                key: _dashboardKey,
+                                summary: previous ?? s,
+                                liveTotals: previous == null
+                                    ? null
+                                    : DashboardTotals.from(s),
+                                initial: _initialDashboardTotals(s),
+                                pay: busy ? null : pay,
+                                billAction: billAction,
+                                expenseAction: (entry, action) =>
+                                    expenseAction(previous ?? s, entry, action),
+                                manageSchedule: busy ? null : manageSchedule,
+                                history: () => selectPage(5),
+                                addExpense: expense,
+                              ),
+                              1 => ExpenseCalendar(
+                                selected: calendar?.date ?? selected,
+                                requested: selected,
+                                retry: query.hasError ? refresh : null,
+                                summary: previous ?? s,
+                                change: (v) {
+                                  setState(() => selected = v);
+                                },
+                                log: expense,
+                                pay: busy ? null : pay,
+                              ),
+                              2 => ScanPage(
+                                busy: busy,
+                                capture: (source) =>
+                                    perform(() => edit(source: source)),
+                              ),
+                              3 => Budgets(
+                                summary: s,
+                                budget: () => budget(s),
+                                limit: (name) => limit(s, name),
+                                history: () => selectPage(5),
+                              ),
+                              4 => Analytics(
+                                key: _analyticsKey,
+                                ledger: widget.ledger,
+                                summary: s,
+                              ),
+                              _ => Spending(
+                                month: month,
+                                summary: s,
+                                onAction: (entry, action) =>
+                                    expenseAction(s, entry, action),
+                                onMonth: (value) =>
+                                    setState(() => historyMonth = value),
+                              ),
+                            },
+                          ),
                         ),
                       ),
                     ),
-                    if (page == 0 && !inviting)
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: topInset + 24,
-                        child: Stack(
-                          children: [
-                            const Positioned.fill(
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Color(0xf5111214),
-                                        Color(0xc6111214),
-                                        Color(0x54111214),
-                                        Color(0x00111214),
-                                      ],
-                                      stops: [0, .55, .78, 1],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(
-                              height: topInset,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 182,
-                                        ),
-                                        child: Segments(
-                                          const ['Personal', 'Family'],
-                                          familyHome ? 1 : 0,
-                                          (i) => setState(
-                                            () => _showFamily = i == 1,
-                                          ),
-                                          compact: true,
-                                        ),
-                                      ),
-                                    ),
-                                    if (familyHome && family?.familyId != null)
-                                      GlassCapsule(
-                                        child: IconButton(
-                                          tooltip: 'Family calendar',
-                                          icon: const Icon(
-                                            Icons.calendar_month_outlined,
-                                            color: silver,
-                                          ),
-                                          onPressed: busy
-                                              ? null
-                                              : () => _familyKey.currentState
-                                                    ?.browse(
-                                                      add: (date, expense) =>
-                                                          perform(
-                                                            () => edit(
-                                                              expense: expense,
-                                                              familyDate: date,
-                                                            ),
-                                                          ),
-                                                    ),
-                                        ).withPress(),
-                                      ),
-                                  ],
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                   ],
                 ),
               ),

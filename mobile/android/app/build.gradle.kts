@@ -1,6 +1,5 @@
 import java.util.Properties
 import java.io.FileInputStream
-import java.util.Base64
 
 plugins {
     id("com.android.application")
@@ -16,27 +15,6 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
-// Flutter encodes both --dart-define and --dart-define-from-file here.
-// The verified Android links and the Dart client must use the same host.
-val familySettings = providers.gradleProperty("dart-defines").orNull.orEmpty()
-    .split(',').filter { it.isNotEmpty() }
-    .map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
-    .filter { it.startsWith("FAMILY_") }
-    .associate { it.substringBefore('=') to it.substringAfter('=') }
-val familyHost = familySettings["FAMILY_INVITE_HOST"].orEmpty()
-if (familySettings.isNotEmpty()) {
-    require(familyHost.matches(Regex("[a-z0-9-]+(\\.[a-z0-9-]+)+")) &&
-            familyHost != "family.invalid" && familyHost != "family.example.org" &&
-            familySettings["FAMILY_SUPABASE_URL"] != "https://YOUR-PROJECT.supabase.co" &&
-            familySettings["FAMILY_SUPABASE_KEY"] != "sb_publishable_REPLACE_ME" &&
-            familySettings["FAMILY_GOOGLE_WEB_CLIENT_ID"].orEmpty()
-                .matches(Regex("[0-9]+-[a-zA-Z0-9_-]+\\.apps\\.googleusercontent\\.com")) &&
-            familySettings["FAMILY_SUPABASE_URL"].orEmpty().matches(Regex("https://[a-zA-Z0-9.-]+/?")) &&
-            familySettings["FAMILY_SUPABASE_KEY"].orEmpty().startsWith("sb_publishable_")) {
-        "Check the Family invite host, Supabase URL, publishable key and FAMILY_GOOGLE_WEB_CLIENT_ID."
-    }
-}
-
 android {
     namespace = "com.kuberai.mobile.dev"
     compileSdk = flutter.compileSdkVersion
@@ -49,7 +27,6 @@ android {
 
     defaultConfig {
         applicationId = "com.kuberai.mobile.dev.hackathon"
-        manifestPlaceholders["familyInviteHost"] = familyHost.ifEmpty { "family.invalid" }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

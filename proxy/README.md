@@ -2,11 +2,17 @@
 
 Use Node 22.20 or newer. From this directory run `npm ci`, `npm run typecheck`, `npm test` and `npm audit`. The test script compiles the TypeScript before running Node tests. Tests inject a synthetic upstream. Run the Dart fixture tests from the adjacent mobile directory.
 
+## Translation and languages
+
+The authenticated `POST /api/v1/translate` route pins [Mayura v1](https://docs.sarvam.ai/api-reference/text/translate-text) and uses an eight-second timeout. Send `{"text":"How do I budget?","source":"en-IN","target":"ta-IN"}`. The reply includes `text`, `target` and `requestId`. Never send financial JSON, IDs or numeric values. Explicit language pairs use English on one side. Automatic source detection uses `auto`. The [language schema](src/schemas.ts) lists the eleven supported target codes. Translation shares device and global quotas and defaults to 100 daily attempts across the gateway. The [Bulbul catalog](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices) distinguishes Odia speaker IDs from the language code.
+
+Budget routing narrows the tool set for straightforward current-budget questions. Recognized compound and historical requests retain the full tool set. A narrow completed purchase can offer the expense tool with automatic selection. Forcing that nested schema failed in an earlier live probe. The gateway checks recap labels and values in all eleven locales. The phone independently renders verified amounts and local details.
+
 ## Shared Render gateway
 
 Use `https://kuber-assistant-gateway.onrender.com` as the public origin. A root `.env` is unnecessary. After explicit opt-in the app creates a secure installation identity. POST only `deviceSecret` to `/api/v1/session` over HTTPS. The gateway hashes the random secret for quota attribution and issues a revocable 900-second bearer. A reinstall can create a new identity, so keep a global cap.
 
-Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT_LIMIT` or `DAILY_TTS_LIMIT` blocks that operation before a provider request. A depleted gateway quota and an upstream 402 both produce `QUOTA_EXHAUSTED`. Check the deployed limits and provider usage before retrying. A chat exchange with one tool and a final answer needs two available chat requests.
+Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT_LIMIT`, `DAILY_TRANSLATE_LIMIT` or `DAILY_TTS_LIMIT` blocks that operation before a provider request. A depleted gateway quota and an upstream 402 both produce `QUOTA_EXHAUSTED`. Check the deployed limits and provider usage before retrying. A chat exchange with one tool and a final answer needs two available chat requests.
 
 ## Local operation
 
@@ -17,13 +23,13 @@ Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT
 
 ## Demo constraints
 
-Short windows, revocations, concurrency and turn deadlines are in memory. Each peer gets five session attempts per ten minutes. Each installation gets ten chats, six transcriptions and six speech requests per minute with two concurrent operations. Reverse proxies may share a peer limit. The gateway ignores caller-supplied forwarding headers.
+Short windows, revocations, concurrency and turn deadlines are in memory. Each peer gets five session attempts per ten minutes. Each installation gets ten chats, six transcriptions, six translations and six speech requests per minute with two concurrent operations. Reverse proxies may share a peer limit. The gateway ignores caller-supplied forwarding headers.
 
 ### Durable daily quotas on Render
 
 The free Render gateway automatically deploys from main. Coordinate approval before merging or changing settings. Configure these values before the new build goes live.
 
-1. Use a dedicated free Upstash Redis database with eviction disabled. Preserve that database across releases. Keep `UPSTASH_REDIS_REST_URL` (the HTTPS origin ending in `.upstash.io`) and its write-capable `UPSTASH_REDIS_REST_TOKEN` on the server only. Keep `SARVAM_API_KEY`, all three endpoint limits and `DAILY_DEVICE_LIMIT` and `DAILY_GLOBAL_LIMIT` on Render. The current deployment targets 100 per installation and 1,000 globally per UTC day, subject to each operation’s cap. One tool continuation counts as another request.
+1. Use a dedicated free Upstash Redis database with eviction disabled. Preserve that database across releases. Keep `UPSTASH_REDIS_REST_URL` (the HTTPS origin ending in `.upstash.io`) and its write-capable `UPSTASH_REDIS_REST_TOKEN` on the server only. Keep `SARVAM_API_KEY`, the chat, STT and TTS limits, `DAILY_DEVICE_LIMIT` and `DAILY_GLOBAL_LIMIT` on Render. The fourth cap, `DAILY_TRANSLATE_LIMIT`, defaults to 100 if omitted. Set it explicitly when a different allowance is needed. The intended deployment targets 100 per installation and 1,000 globally per UTC day, subject to each operation’s cap. One tool continuation counts as another request.
 2. Render and production require both Upstash settings. Local isolated tests can omit both to use in-memory counters. The legacy build still needs its original configuration until the rollout. Set caps conservatively during the switch because previous in-memory usage cannot be reconstructed automatically.
 3. A single [Redis EVAL](https://upstash.com/docs/redis/sdks/ts/commands/scripts/eval) checks all three caps and reserves one slot per counter before each provider attempt. The keys contain the UTC day and either an installation digest, global scope or operation name. Values are counts with two-day cleanup. No financial content goes to Redis. Exhaustion returns 402. Missing storage, timeouts and ambiguous results block provider access with 503. A failed attempt can consume a slot. Health, login and renewal cost no provider quota.
 4. Test against an isolated staging store with a one-call allowance and synthetic data after authorization. Verify the next call is blocked across restart and a new UTC day restores availability. Never reset the public counters to test. A revoked provider key returns a generic unavailable response and leaves Kuber's ledger accessible.

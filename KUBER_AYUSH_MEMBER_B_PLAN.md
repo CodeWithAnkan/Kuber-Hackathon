@@ -1,5 +1,7 @@
 # Kuber × Sarvam AI — Ayush (Member B)
 
+**26 December handoff** — Ayush delivered the Day 2 interface, voice, consent and controller in `ba628ff`. Ankan incorporated these changes from `8e2335b` and took over the remaining work across both roles. Use the [current checklist](docs/hackathon/day-2.md) before resuming. The previous task assignments below are historical.
+
 **26 December update** — Start with the [Member A checklist](docs/hackathon/day-2.md) and [Ayush integration guide](docs/hackathon/api-contract.md). Anonymous activation and opt-in local history supersede the Day 1 flow. Ankan completed the glowing Personal Home button, Stitch onboarding, privacy opt-in, automatic activation, secure persistence, renewal and revocation. Ayush may restyle these without changing authentication logic.
 **Owner:** Ayush · **Role:** Flutter experience, controller orchestration, voice and accessibility
 **Track:** Save More Money · **Sprint:** 25–29 Dec 2026 IST · **Status:** [Day 1 implemented locally by Ankan, verification and handoff](docs/hackathon/day-1.md#member-b-handoff)

@@ -1,5 +1,7 @@
 # Kuber × Sarvam AI — Implementation plan for Codex
 
+**Current milestone** — Ankan owns both tracks after the Day 2 integration. [Current contracts](docs/hackathon/api-contract.md) and [acceptance evidence](docs/hackathon/day-2.md) supersede older scope. Personal only, four Sarvam models, ten Indian languages plus English, local projections and explicit expense confirmation. No new release or deployment is authorized.
+
 **26 December update** — Start with the [Member A checklist](docs/hackathon/day-2.md) and [Ayush integration guide](docs/hackathon/api-contract.md). Anonymous activation and opt-in local history supersede the Day 1 flow. Ankan completed the glowing Personal Home button, Stitch onboarding, privacy opt-in, automatic activation, secure persistence, renewal and revocation. Ayush may restyle these without changing authentication logic.
 
 **Track:** Save More Money | **Team:** Ankan Chatterjee + teammate | **Prepared:** 23 December 2026 (IST)\

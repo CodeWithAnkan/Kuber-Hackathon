@@ -3,6 +3,14 @@ import type { Upstream } from "../sarvam.js";
 import type { Language } from "../schemas.js";
 
 const speakers = {
+  "ta-IN": "nila_ta_customer",
+  "te-IN": "kavitha_te_conversation",
+  "mr-IN": "ishita_mr_conversational",
+  "gu-IN": "pooja_gu_conversational",
+  "kn-IN": "chaitra_kn_conversation",
+  "ml-IN": "anagha_ml_companion",
+  "pa-IN": "anand_pa_conversation",
+  "od-IN": "rashmita_or_companion",
   "en-IN": "shubh_enhi_banking",
   "hi-IN": "aparna_hi_customer",
   "bn-IN": "roopa_bn_conversational",

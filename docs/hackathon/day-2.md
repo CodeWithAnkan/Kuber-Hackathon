@@ -1,5 +1,70 @@
 # 26 December · Member A
 
+## Feature finalization · Ankan across both roles
+
+### Localization polish
+
+| Status | Check |
+|---|---|
+| Completed | Extended the static Personal copy for loans, repayment terms and consequences, update and restore dialogs, filters, spending exports, reminders and launcher widgets. Search matches localized category labels while preserving stored tags. No translation requests or gateway changes. |
+| Completed | All 13 checks in `mobile/test/assistant/localization_polish_test.dart` passed. They check script coverage, placeholders, source labels, immediate preference changes and rereads, Indian number grouping, dates, percentages, and narrow layouts in all eleven languages. The 320-pixel test caught a Telugu filter action using the system's long clear-text tooltip. It now uses a dedicated reset label. |
+| Completed | Full Flutter suite passed 358/358 in 2m 46s. Flutter analysis found no issues. Offline Android release compilation passed in 2m 52s without packaging or signing. Flutter uses `or-IN` for Odia and the stored Sarvam code stays `od-IN`. |
+| Pending | Native review of grammar, interest and repayment wording, voice prompts and dialects. On Android verify glyph shaping, large accessibility fonts, TalkBack, reminder delivery and widget refresh. System permission screens follow the phone language. Merchant names, custom tags, imported text and release notes retain their source text. |
+| Blocked | Signing, publishing, deployment and remote Git changes still need approval. |
+
+### Final requirements audit
+
+**Completed on 26 December.** Recovered the interrupted session’s successful 344-test Flutter log. A new regression failed for “और पिछले महीने?” because the follow-up parser only stripped English relative periods. After the fix the full Flutter run passed **345/345**, including 22 relative month follow-ups across 11 locales. Flutter analysis found no issues. Gateway typecheck, build and **81/81** tests passed. All **23/23** offline release checks passed. This gives 426 application and gateway tests plus 23 release checks. No fresh provider calls were needed.
+
+**Android compilation passed.** Offline Gradle verified Flutter release AOT, Kotlin, Java and resources with the public AI and updater settings. The merged manifest reports `com.kuberai.mobile.dev.hackathon`, version `0.4.2`, code `12`, recording and installer permissions. No release packaging or signing ran. Follow up on Gradle deprecations and the debug warnings about multiple test Ledger instances.
+
+The workspace includes Ayush’s Day 2 integration and the subsequent Personal-only changes. Earlier counts below describe successive revisions and overlap. The [language matrix](../../README.md#language-verification) distinguishes local tests, simulated services and prior provider evidence.
+
+| Section | Implementation and evidence | Remaining limit |
+|---|---|---|
+| 1. Responses | The old recap doubled as chat and speech. `ReplyContent` and `Report` separate verified cards, explanations and speech. Tool results are checked before display. | Explanations use local templates for financial facts. Free text is filtered conservatively. |
+| 2. Mayura | The authenticated translation route shares quota and timeout handling. Mixed-language hints retain the original. Numeric payloads and translated proposals are rejected. | Previous live evidence covers two translation directions. The new route awaits deployment. |
+| 3. Languages | Persistent language preferences, script detection, local strings and localized Personal inputs. Tests cover all 11 choices, including date pickers and native numerals. | Romanization and shared scripts can be ambiguous. Secondary UI and native wording need review. |
+| 4. Budgets | The old display reused a reduced disclosure that grouped unknown primary tags under Other. Entertainment was already allowed. Local rows now normalize the primary tag and retain custom categories and configured limits. A fixture checks ₹31,000 of ₹50,000, 62% usage and Entertainment. Recognized historical questions skip the current-month fallback. | The exact device tag remains unverified. Check primary tag order and spelling locally. The ledger has no separate refund posting type. |
+| 5. Savings | The prior fixed month could be empty. Prefer eligible month-to-date activity, respect explicit periods, protect essentials and show comparison, supported cuts and shortfall. A test reproduced Hindi follow-up context loss. Shared period matching now covers current and prior month in all 11 locales without chat requests. | The comparison is a scenario based on recorded expenses. It cannot establish missing transactions or income. |
+| 6. Recognition | Ordinary spending statements were sometimes answered in prose. Local recognition and validated proposals now produce reviewable drafts. Tests cover native digits, mixed language, multi-item, relative dates and negation. | Ambiguous purchases and uncommon number phrases may require rewording. |
+| 7. Writes | Previously read-only drafts now support edits, removal, discard and explicit confirmation. Tests exercise second-row rollback, repeated saves, journal recovery and persisted receipts. | Stable IDs protect retries of the same draft. A new independent purchase cannot always be deduplicated by meaning. |
+| 8. Scope | The general-chat path allowed unrelated replies. Local redirection, prompt restrictions and output checks cover the screenshot and translated inputs. | Domain classification is heuristic. Tool validation and consent remain independent. |
+| 9. Bills | Totals alone lacked dates. Private local rows supply actual or missing dates, overdue and upcoming markers and recurring details. Only approved aggregates can leave. | Check real bill and schedule presentation on Android. |
+| 10. Speech | Bulbul receives a short, reviewed takeaway with localized currency, dates and percentages. Synthetic audio and mocked cancellation tests exist. | Listen on hardware and check accent, interruptions and playback cleanup. |
+| 11. Submission | Routine typed messages use one tap. Masked changes, transcript edits and financial disclosure retain separate controls. | Redaction cannot recognize every identifier. |
+| 12. UI | Cards replace duplicated reports. Tests cover the keyboard composer at 320dp and localized forms, budgets, bills, projections and draft controls at 360 × 780. | Review large system fonts and OEM keyboard insets. |
+| 13. Family removal | Removed navigation, cloud integration, deep links, separate assets, dependencies and tests. Drift stays v8. A file-backed fixture reopens existing Personal and inert legacy records. | No physical Alpha 1 upgrade has been performed for this revision. |
+| 14. Reliability | Existing installation sessions, revocation, deadlines, bounded tool requests and Redis reservations cover the expanded gateway. Offline tests simulate Redis failure and restarts. | Verify translation quota and fail-closed behavior against the deployed revision after approval. |
+| 15. Execution | Reused existing work, reproduced the period bug, applied a focused client fix and ran the integrated checks. | No redesign or infrastructure additions in the verification pass. |
+| 16. Acceptance | See the verification record and language matrix. Live samples were synthetic. | Automated checks do not establish native-language accuracy or hardware acceptance. |
+| 17. Boundaries | Local feature branch only. Version, identity and signing settings retained. | Approval is required for Git publication, rollout and release actions. |
+| 18. Deliverables | README, this audit and the [current contract](api-contract.md) describe the implementation, evidence and handoff. | After approval, stage source and new tests together, review the public certificate pin separately and keep internal plans off main. |
+
+### Progress history
+
+| Status | Evidence or next check |
+|---|---|
+| Completed | Fetched main at `8e2335b`. Applied the change since the common runtime baseline `9c05618`, including Ayush’s `ba628ff`. All 13 initial files matched Git blobs. Ankan’s branch remains at `52df52b` with local changes. |
+| Completed | Separated verified local report cards, spoken summaries and explanations. Retained aggregate consent. Local-only details include custom categories, individual bill names and due dates. |
+| Completed | Added authenticated Mayura, expanded language choices, single-tap text, transcript editing, local savings projections and editable drafts. Save journals the confirmed batch in secure history before atomic ledger insertion. |
+| Completed | Removed shared household screens, cloud dependencies, native sharing and deep links. Personal Drift v8 schema unchanged. Existing legacy tables remain inert. |
+| Completed | Gateway typecheck, build and 76 tests. The synthetic voice loop returned an audio file and a transcript containing 15 for all eleven languages. Budget routing initially missed several prompts. With constrained selection, eleven live prompts selected December 2026 budget status. For Hindi tea, required nested selection returned HTTP 400. Auto with a single candidate yielded 1,500 paise. Mayura returned Tamil script for an English budgeting question. These used the local gateway and live providers, without production Redis. |
+| Completed | Continuation on `52df52b`. Recovered earlier 310 Flutter and 76 gateway test results. Rechecked the untracked sources, provider contracts, temporary probes and release settings. No branch integration repeated. |
+| Completed | TypeScript typecheck, build and 80/80 gateway tests passed. npm audit reported zero vulnerabilities. Mocked Redis tested the translation cap across restarts, revocation and no-store responses. |
+| Completed | 330/330 Flutter tests passed with Flutter 3.50.3 and Dart 3.14.3. Static analysis found no issues. Draft actions were reachable at 360 × 780 in 11 locales under Carbon and a light host theme. The suite also covers the small Personal editor, masked review and a 320dp composer with keyboard insets. |
+| Completed | Synthetic file-backed v8 reopening preserved spending, budget, category limit, outstanding amount, recurring schedule and legacy family_local state. The ledger source matches 9c05618 and origin/main. Tests for consent v4, old text history, repeated confirmations, journal recovery and retention passed. Multiple test ledgers still cause debug-only Drift warnings. |
+| Completed | Live, synthetic and bounded to one Mayura and twelve 105B calls. The mixed Bengali prompt returned English finance text. Eleven remaining-budget questions selected the correct current month. The Hindi bus ticket returned one transport proposal for 4,700 paise dated today. [Acceptance matrix](../../README.md#language-verification). |
+| Completed | Offline Android release AOT, Kotlin, Java and resource tasks passed using the public assistant and update settings. The release scripts passed 23 offline checks. Gradle reports deprecated plugin features. No APK was signed or published. |
+| Completed | Local release manifests contain no Family links or cloud plugins. The public certificate fingerprint was present before this work and stays untracked. Server credentials, signing files, probes and test logs remain ignored. |
+| In progress | Native language quality and physical upgrade acceptance. Check less common descriptions and dates, partial UI translations, custom tags, font fallback, speech and the private device’s Entertainment configuration. |
+| Pending | Validate native wording, narrow-screen rendering, mixed speech, simultaneous calls, interruptions, restart recovery and a signed upgrade from the actual Alpha 1 on a physical device. |
+| Blocked | Production rollout, main integration and signing or publishing require approval. No remote changes in this milestone. |
+
+## Earlier Day 2 evidence
+
+The assignments and commands below are historical. Ankan now covers both roles. Use the checklist above for current status.
+
 | Status | Scope |
 |---|---|
 | Completed | Anonymous installation sessions, local history and renewal. 21 focused Flutter tests passed. |
@@ -54,9 +119,15 @@ Pop-Location
 Push-Location mobile
 flutter analyze --no-pub lib test
 $flags = @('--no-pub','--reporter','expanded','--concurrency=2','--dart-define=KUBER_AI_ENABLED=true','--dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com','--dart-define=UPDATE_CHECK_URL=https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/latest.json')
-flutter test @flags test/assistant
 flutter test @flags
+Pop-Location
+./scripts/Test-KuberRelease.ps1
+Push-Location mobile/android
+$defines = ($flags | Where-Object { $_ -like '--dart-define=*' } | ForEach-Object {
+  [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Substring(14)))
+}) -join ','
+./gradlew.bat --offline --max-workers=2 :app:compileFlutterBuildRelease :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac :app:processReleaseResources "-Pdart-defines=$defines"
 Pop-Location
 ```
 
-The gateway tests inject provider responses and simulate the quota store. The mobile tests use simulated secure storage, HTTP and real in-memory Personal ledgers. Physical-device storage, deployment, live Redis persistence and provider calls remain unverified for this revision.
+Use the Android Studio JBR for Gradle. The gateway tests inject provider responses and simulate the quota store. The mobile tests simulate secure storage and HTTP and use in-memory and file-backed Personal ledgers. Earlier live provider samples are separate from the offline regression. Physical-device storage, deployment and live Redis persistence remain unverified for this revision.

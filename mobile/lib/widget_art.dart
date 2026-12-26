@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_strings.dart';
+import 'assistant/assistant_preferences.dart';
 
 const _white = Color(0xffffffff);
 const _light = Color(0xfff8fafc);
@@ -60,12 +63,20 @@ class WidgetArt {
   late final double w, h, ratio;
   late final Canvas canvas;
   String description = '';
-  String get month => _months[now.month - 1];
+  final lang = AssistantPreferences.current.value;
+  bool get english => lang.index == 0;
+  String copy(String source) => personalPhrases[source]![lang.index];
+  String get month =>
+      english ? _months[now.month - 1] : monthNames[lang.index][now.month - 1];
 
-  String _amount(String value) => value.replaceAllMapped(
-    RegExp(r'\d(?=(?:\d{3})+\.)'),
-    (match) => '${match[0]},',
-  );
+  String _amount(String value) {
+    if (!english)
+      return lang.amount(int.parse(value.replaceAll(RegExp(r'[^0-9]'), '')));
+    return value.replaceAllMapped(
+      RegExp(r'\d(?=(?:\d{3})+\.)'),
+      (match) => '${match[0]},',
+    );
+  }
 
   Future<Uint8List> paint() async {
     final recorder = ui.PictureRecorder();
@@ -346,16 +357,24 @@ class WidgetArt {
   }
 
   void _daily() {
-    _header(Icons.today_outlined, 'Today');
+    _header(Icons.today_outlined, lang.tr('today'));
     final count = data['count'] as int;
     final empty = count == 0;
     final limit = data['limit'];
     final percent = data['percent'] as int?;
-    final caption = limit == null
+    final caption = !english
+        ? "${copy('Daily limit')} · ${limit == null ? '—' : _amount(limit as String)}"
+        : limit == null
         ? 'No daily limit'
         : 'of ${_amount(limit as String)} daily limit';
-    final expenses = count == 1 ? '1 expense' : '$count expenses';
-    final share = percent == null ? (empty ? '0%' : '—') : '$percent%';
+    final expenses = !english
+        ? "${copy('Expenses')} · ${lang.digits('$count')}"
+        : count == 1
+        ? '1 expense'
+        : '$count expenses';
+    final share = lang.digits(
+      percent == null ? (empty ? '0%' : '—') : '$percent%',
+    );
     final amount = _amount(data['today'] as String);
     _text(
       amount,
@@ -394,7 +413,7 @@ class WidgetArt {
       maxWidth: (w - 32) * .38,
     );
     description =
-        'Today, $amount, $caption, $expenses${percent == null ? "" : ", $share"}';
+        '${lang.tr('today')}, $amount, $caption, $expenses${percent == null ? "" : ", $share"}';
   }
 
   void _analytics() {
@@ -402,17 +421,25 @@ class WidgetArt {
     final compact = total.endsWith('.00')
         ? total.substring(0, total.length - 3)
         : total;
-    _header(Icons.donut_large, 'Top Spending', badge: '$month · $compact');
+    _header(
+      Icons.donut_large,
+      copy('Top Spending'),
+      badge: '$month · $compact',
+    );
     final rows = data['categories'] as List;
-    description = 'Top spending, $month, $total';
+    description = english
+        ? 'Top spending, $month, $total'
+        : '${copy('Top Spending')}, $month, $total';
     for (var i = 0; i < 3; i++) {
       final item = i < rows.length ? rows[i] as Map : null;
       final percent = item?['share'] as int?;
       final name = item == null
-          ? 'No category yet'
-          : titleCase(item['name'] as String);
+          ? (english ? 'No category yet' : '—')
+          : english
+          ? titleCase(item['name'] as String)
+          : lang.categoryName(item['name'] as String);
       final amount = item == null ? '—' : _amount(item['amount'] as String);
-      final share = percent == 0 ? '<1%' : '${percent ?? 0}%';
+      final share = lang.digits(percent == 0 ? '<1%' : '${percent ?? 0}%');
       final tone = const [_white, _pale, Color(0xffcbd5e1)][i];
       final first = 55.0 + (h - 156).clamp(0, 20) / 2;
       final y = first + i * (h - 35 - first) / 2;
@@ -455,11 +482,13 @@ class WidgetArt {
     final empty = data['lentCount'] == 0 && data['borrowedCount'] == 0;
     _header(
       Icons.account_balance_wallet_outlined,
-      'Ongoing Loans',
-      badge: 'With interest',
+      english ? 'Ongoing Loans' : lang.tr('loan'),
+      badge: english ? 'With interest' : copy('Interest'),
       badgeColor: empty ? _muted : _gray,
     );
-    description = 'Ongoing loans with interest';
+    description = english
+        ? 'Ongoing loans with interest'
+        : lang.tr('loan') + ' · ' + copy('Interest');
     final width = (w - 42) / 2;
     for (final borrowed in [false, true]) {
       final key = borrowed ? 'borrowed' : 'lent';
@@ -476,10 +505,25 @@ class WidgetArt {
         canvas.drawRRect(box, Paint()..color = const Color(0x0cffffff));
         _edge(box, .14, .09, .04);
       }
-      final heading = borrowed ? 'To Repay' : 'To Receive';
+      final heading = !english
+          ? copy(borrowed ? 'Money borrowed' : 'Money lent')
+          : borrowed
+          ? 'To Repay'
+          : 'To Receive';
       final amount = _amount(data[key] as String);
-      final active = count == 1 ? '1 active loan' : '$count active loans';
-      _text(heading, x + 12, 74, 11, zero ? _gray : _silver);
+      final active = !english
+          ? "${copy('Active')} · ${lang.digits('$count')}"
+          : count == 1
+          ? '1 active loan'
+          : '$count active loans';
+      _text(
+        heading,
+        x + 12,
+        74,
+        11,
+        zero ? _gray : _silver,
+        maxWidth: width - 48,
+      );
       _icon(
         borrowed ? Icons.north_east : Icons.south_west,
         x + width - 22,
@@ -575,7 +619,9 @@ class WidgetArt {
         _icon(Icons.add_circle_outline, x + 30, h / 2, 18, ink);
       }
       _text(
-        bill ? 'Add Bill' : 'Add Expense',
+        english
+            ? (bill ? 'Add Bill' : 'Add Expense')
+            : lang.tr(bill ? 'addBill' : 'add'),
         x + 56,
         h / 2 - 7,
         13,
@@ -585,7 +631,11 @@ class WidgetArt {
         maxWidth: width - 70,
       );
       _text(
-        bill ? 'Invoice or manual' : 'Today · $month ${now.day}',
+        english
+            ? (bill ? 'Invoice or manual' : 'Today · $month ${now.day}')
+            : bill
+            ? lang.tr('invoice')
+            : lang.tr('today'),
         x + 56,
         h / 2 + 9,
         10,

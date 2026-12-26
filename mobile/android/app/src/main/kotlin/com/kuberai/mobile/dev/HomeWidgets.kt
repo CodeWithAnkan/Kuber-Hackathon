@@ -127,6 +127,8 @@ object HomeWidgets {
             val views = RemoteViews(context.packageName, layout)
             views.setImageViewBitmap(R.id.widget_card, bitmap)
             if (kind == "entry") {
+                (card["expenseLabel"] as? String)?.let { views.setContentDescription(R.id.add_expense, it) }
+                (card["billLabel"] as? String)?.let { views.setContentDescription(R.id.add_bill, it) }
                 views.setOnClickPendingIntent(R.id.add_bill, link(context, "bill"))
                 views.setOnClickPendingIntent(R.id.add_expense, link(context, "expense"))
             } else {

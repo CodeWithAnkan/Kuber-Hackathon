@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -94,22 +97,41 @@ class _LoansPageState extends State<LoansPage> {
           total + (payment.expenseId == null ? 0 : payment.interest),
     );
     final terms = loan.terms;
+    final l = context.personal;
     final confirmed = deleting
         ? await confirmChange(
             context,
             'Delete loan?',
-            'Remove the ${money(terms.principal)} loan with ${terms.person}?'
-                '${payments.isEmpty ? "" : " This also deletes its repayment history."}'
-                '${interest == 0 ? "" : " Spending will decrease by ${money(interest)} in linked interest."}'
-                '${terms.countAsSpending && loan.balance(loan.lastDate).principal > 0 ? " This removes the unpaid principal from spending." : ""}'
-                ' This cannot be undone.',
+            l.index != 0
+                ? [
+                    '${terms.person} · ${context.cash(terms.principal)}',
+                    if (payments.isNotEmpty)
+                      context.label('This also deletes repayment history.'),
+                    if (interest != 0)
+                      "${context.label('Removed from spending')} · ${context.label('Interest')} ${context.cash(interest)}",
+                    if (terms.countAsSpending &&
+                        loan.balance(loan.lastDate).principal > 0)
+                      "${context.label('Removed from spending')} · ${context.label('Principal')} ${context.cash(loan.balance(loan.lastDate).principal)}",
+                    l.tr('irreversible'),
+                  ].join('\n')
+                : 'Remove the ${context.cash(terms.principal)} loan with ${terms.person}?'
+                      '${payments.isEmpty ? "" : " This also deletes its repayment history."}'
+                      '${interest == 0 ? "" : " Spending will decrease by ${money(interest)} in linked interest."}'
+                      '${terms.countAsSpending && loan.balance(loan.lastDate).principal > 0 ? " This removes the unpaid principal from spending." : ""}'
+                      ' This cannot be undone.',
             'Delete loan',
           )
         : await confirmChange(
             context,
             'Undo latest repayment?',
-            'Remove ${money(payments.last.amount)} paid on ${shortDate(payments.last.date)}?'
-                '${payments.last.expenseId == null ? "" : " This also removes the linked interest expense."}',
+            l.index != 0
+                ? [
+                    '${context.cash(payments.last.amount)} · ${l.date(day(payments.last.date))}',
+                    if (payments.last.expenseId != null)
+                      "${context.label('Removed from spending')} · ${context.label('Interest')} ${context.cash(payments.last.interest)}",
+                  ].join('\n')
+                : 'Remove ${money(payments.last.amount)} paid on ${shortDate(payments.last.date)}?'
+                      '${payments.last.expenseId == null ? "" : " This also removes the linked interest expense."}',
             'Undo',
           );
     if (!mounted || !confirmed || busy) return;
@@ -127,8 +149,10 @@ class _LoansPageState extends State<LoansPage> {
           SnackBar(
             content: Text(
               error is StaleLoan
-                  ? 'Loan changed. Review the latest details.'
-                  : 'Could not save the change. Please try again.',
+                  ? context.label('Loan changed. Review the latest details.')
+                  : context.label(
+                      'Could not save the change. Please try again.',
+                    ),
             ),
           ),
         );
@@ -147,11 +171,13 @@ class _LoansPageState extends State<LoansPage> {
     final balance = loan.balance(today);
     final settled = balance.total == 0;
     final overdue = !settled && today.isAfter(terms.due);
-    final status = settled
-        ? 'Settled'
-        : overdue
-        ? 'Overdue'
-        : 'Active';
+    final status = context.label(
+      settled
+          ? 'Settled'
+          : overdue
+          ? 'Overdue'
+          : 'Active',
+    );
     final payments = loan.payments;
     final paid = payments.fold<int>(0, (sum, payment) => sum + payment.amount);
     final color = overdue ? const Color(0xffffc483) : _mint;
@@ -196,7 +222,9 @@ class _LoansPageState extends State<LoansPage> {
                     ],
                   ),
                   Text(
-                    settled ? status : '$status · Due ${shortDate(terms.due)}',
+                    settled
+                        ? status
+                        : "$status · ${context.label('Due')} ${context.personal.date(day(terms.due))}",
                     style: caption.copyWith(color: color),
                   ),
                 ],
@@ -210,7 +238,12 @@ class _LoansPageState extends State<LoansPage> {
             children: [
               const Icon(Icons.unfold_more, size: 16, color: silver),
               const SizedBox(width: 4),
-              Text(settled ? 'Repaid' : 'Outstanding', style: caption),
+              Flexible(
+                child: Text(
+                  context.label(settled ? 'Repaid' : 'Outstanding'),
+                  style: caption,
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Align(
@@ -234,22 +267,39 @@ class _LoansPageState extends State<LoansPage> {
             FilledButton.icon(
               icon: const Icon(Icons.payments_outlined, size: 19),
               onPressed: () => openForm(loan: loan, payment: true),
-              label: const Text('Record repayment'),
+              label: Text(context.label('Record repayment')),
             ).withPress(),
           ExpansionTile(
             key: const PageStorageKey('terms'),
             expansionAnimationStyle: expansion,
             tilePadding: EdgeInsets.zero,
             shape: const Border(),
-            title: const Text('Loan terms'),
+            title: Text(context.label('Loan terms')),
             leading: const Icon(Icons.description_outlined, size: 20),
             children: [
-              _Detail('Principal', money(terms.principal)),
-              _Detail('Started', shortDate(terms.start)),
-              _Detail('Due (${terms.days} days)', shortDate(terms.due)),
-              _Detail('Interest', _interestLabel(terms)),
+              _Detail(
+                context.label('Principal'),
+                context.cash(terms.principal),
+              ),
+              _Detail(
+                context.label('Started'),
+                context.personal.date(day(terms.start)),
+              ),
+              _Detail(
+                context.personal.index == 0
+                    ? 'Due (${terms.days} days)'
+                    : "${context.label('Duration in days')} · ${context.personal.digits('${terms.days}')} · ${context.label('Due')}",
+                context.personal.date(day(terms.due)),
+              ),
+              _Detail(
+                context.label('Interest'),
+                _interestLabel(context, terms),
+              ),
               if (terms.countAsSpending)
-                _Detail('In spending', money(balance.principal)),
+                _Detail(
+                  context.label('In spending'),
+                  context.cash(balance.principal),
+                ),
             ],
           ).withPress(),
           if (payments.isNotEmpty)
@@ -259,15 +309,23 @@ class _LoansPageState extends State<LoansPage> {
               tilePadding: EdgeInsets.zero,
               shape: const Border(),
               leading: const Icon(Icons.history, size: 20),
-              title: Text('Repayments (${payments.length})'),
-              subtitle: Text('${money(paid)} paid', style: caption),
+              title: Text(
+                "${context.label('Repayments')} (${context.personal.digits('${payments.length}')})",
+              ),
+              subtitle: Text(
+                "${context.cash(paid)} ${context.label('paid')}",
+                style: caption,
+              ),
               children: [
                 for (final payment in payments.reversed)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 14),
                     child: Column(
                       children: [
-                        _Detail(shortDate(payment.date), money(payment.amount)),
+                        _Detail(
+                          context.personal.date(day(payment.date)),
+                          context.cash(payment.amount),
+                        ),
                         _Allocation(
                           payment.amount - payment.interest,
                           payment.interest,
@@ -279,7 +337,7 @@ class _LoansPageState extends State<LoansPage> {
                   icon: const Icon(Icons.undo, size: 18),
                   onPressed: () =>
                       loanAction(loan, TransactionAction.undoPayment),
-                  label: const Text('Undo latest repayment'),
+                  label: Text(context.label('Undo latest repayment')),
                 ).withPress(),
               ],
             ).withPress(),
@@ -298,7 +356,11 @@ class _LoansPageState extends State<LoansPage> {
         FilledButton.icon(
           onPressed: () => openForm(),
           icon: const Icon(Icons.add),
-          label: Text(showBorrowed ? 'Add money borrowed' : 'Add money lent'),
+          label: Text(
+            context.label(
+              showBorrowed ? 'Add money borrowed' : 'Add money lent',
+            ),
+          ),
         ).withPress(),
         FutureBuilder<List<Loan>>(
           future: records,
@@ -306,7 +368,7 @@ class _LoansPageState extends State<LoansPage> {
             if (snapshot.hasError) {
               return TextButton(
                 onPressed: refresh,
-                child: const Text('Could not load loans. Retry'),
+                child: Text(context.label('Could not load loans. Retry')),
               ).withPress();
             }
             if (!snapshot.hasData) return const LinearProgressIndicator();
@@ -317,7 +379,10 @@ class _LoansPageState extends State<LoansPage> {
               children: [
                 const SizedBox(height: 16),
                 if (visible.isEmpty)
-                  const Text('No loans recorded here yet.', style: caption),
+                  Text(
+                    context.label('No loans recorded here yet.'),
+                    style: caption,
+                  ),
                 for (final loan in visible) ...[
                   card(loan),
                   const SizedBox(height: 12),
@@ -332,7 +397,10 @@ class _LoansPageState extends State<LoansPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: appBackButton(context), title: const Text('Loans')),
+    appBar: AppBar(
+      leading: appBackButton(context),
+      title: Text(context.label('Loans')),
+    ),
     body: SafeArea(
       child: AbsorbPointer(
         absorbing: busy,
@@ -361,7 +429,11 @@ class _LoansPageState extends State<LoansPage> {
   );
 }
 
-String _interestLabel(LoanTerms terms) {
+String _interestLabel(BuildContext context, LoanTerms terms) {
+  if (context.personal.index != 0) {
+    if (terms.mode == InterestMode.none) return context.label('No interest');
+    return "${context.personal.digits(money(terms.rateBps).substring(1))}% · ${context.label(terms.mode == InterestMode.prorated ? 'Prorated' : _modes[terms.mode]!)}";
+  }
   if (terms.mode == InterestMode.none) return 'None';
   final basis = switch (terms.mode) {
     InterestMode.annual => 'annual',
@@ -414,7 +486,7 @@ class _PaidRing extends StatelessWidget {
               strokeCap: StrokeCap.round,
               backgroundColor: edge,
               color: _mint,
-              semanticsLabel: 'Repaid',
+              semanticsLabel: context.label('Repaid'),
             ),
           ),
           Padding(
@@ -425,12 +497,12 @@ class _PaidRing extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '${(value * 100).floor()}%',
+                    context.personal.digits('${(value * 100).floor()}%'),
                     style: heading.copyWith(fontSize: 14, height: 1.1),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'paid',
+                    context.label('paid'),
                     style: caption.copyWith(fontSize: 11, height: 1.1),
                   ),
                 ],
@@ -490,9 +562,9 @@ class _Allocation extends StatelessWidget {
       const SizedBox(height: 10),
       Row(
         children: [
-          part('Principal', principal, _mint),
+          part(context.label('Principal'), principal, _mint),
           const SizedBox(width: 10),
-          part('Interest', interest, _blue),
+          part(context.label('Interest'), interest, _blue),
         ],
       ),
     ],
@@ -538,11 +610,12 @@ class _LoanFormState extends State<_LoanForm> {
     super.dispose();
   }
 
-  int get duration => int.tryParse(days) ?? 0;
+  int get duration => int.tryParse(asciiDigits(days)) ?? 0;
   // Interest can make a payoff longer than the original principal.
   int? get enteredAmount =>
-      parsePaise(amount.text, maxDigits: widget.payment ? 15 : 10);
-  int get rateBps => mode == InterestMode.none ? 0 : parsePaise(rate) ?? 0;
+      parsePaise(asciiDigits(amount.text), maxDigits: widget.payment ? 15 : 10);
+  int get rateBps =>
+      mode == InterestMode.none ? 0 : parsePaise(asciiDigits(rate)) ?? 0;
   LoanTerms? get terms {
     final principal = enteredAmount;
     if (person.trim().isEmpty ||
@@ -611,8 +684,10 @@ class _LoanFormState extends State<_LoanForm> {
     } on StaleLoan {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Loan changed. Review the latest balance.'),
+          SnackBar(
+            content: Text(
+              context.label('Loan changed. Review the latest balance.'),
+            ),
           ),
         );
         Navigator.pop(context, true);
@@ -634,7 +709,7 @@ class _LoanFormState extends State<_LoanForm> {
       children: [
         Text(loan.terms.person, style: heading),
         const SizedBox(height: 12),
-        const Text('Outstanding', style: caption),
+        Text(context.label('Outstanding'), style: caption),
         Align(
           alignment: Alignment.centerLeft,
           child: LedgerAmount(
@@ -661,7 +736,9 @@ class _LoanFormState extends State<_LoanForm> {
               amount.text = money(payoff).substring(1);
             });
           },
-          label: Text('Settle today · ${money(payoff)}'),
+          label: Text(
+            "${context.label('Settle today')} · ${context.cash(payoff)}",
+          ),
         ).withPress(),
       ],
     );
@@ -680,7 +757,10 @@ class _LoanFormState extends State<_LoanForm> {
               children: [
                 _Allocation(value - interest, interest),
                 const SizedBox(height: 12),
-                _Detail('Balance after payment', money(balance.total - value)),
+                _Detail(
+                  context.label('Balance after payment'),
+                  context.cash(balance.total - value),
+                ),
               ],
             )
           : const SizedBox.shrink(),
@@ -693,19 +773,27 @@ class _LoanFormState extends State<_LoanForm> {
       TextFormField(
         initialValue: days,
         keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: 'Duration in days'),
+        decoration: InputDecoration(
+          labelText: context.label('Duration in days'),
+        ),
         onChanged: (value) => setState(() => days = value),
-        validator: (_) =>
-            duration < 1 || duration > 36500 ? 'Enter 1 to 36500 days' : null,
+        validator: (_) => duration < 1 || duration > 36500
+            ? (context.personal.index == 0
+                  ? 'Enter 1 to 36500 days'
+                  : context.personal.digits('1–36500'))
+            : null,
       ),
       const SizedBox(height: 16),
       DropdownButtonFormField<InterestMode>(
         initialValue: mode,
         isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Interest'),
+        decoration: InputDecoration(labelText: context.label('Interest')),
         items: [
           for (final entry in _modes.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            DropdownMenuItem(
+              value: entry.key,
+              child: Text(context.label(entry.value)),
+            ),
         ],
         onChanged: (value) {
           setState(() => mode = value!);
@@ -718,16 +806,19 @@ class _LoanFormState extends State<_LoanForm> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
             labelText: mode == InterestMode.annual
-                ? 'Annual rate (%)'
-                : 'Full-term rate (%)',
+                ? context.label('Annual rate (%)')
+                : context.label('Full-term rate (%)'),
           ),
           onChanged: (value) => setState(() => rate = value),
-          validator: (_) =>
-              rateBps < 1 || rateBps > 999999 ? 'Enter 0.01 to 9999.99%' : null,
+          validator: (_) => rateBps < 1 || rateBps > 999999
+              ? (context.personal.index == 0
+                    ? 'Enter 0.01 to 9999.99%'
+                    : context.personal.digits('0.01–9999.99%'))
+              : null,
         ),
         if (mode == InterestMode.fullTerm) ...[
           const SizedBox(height: 14),
-          const Text('Early repayment', style: caption),
+          Text(context.label('Early repayment'), style: caption),
           const SizedBox(height: 8),
           Segments(const ['Fixed', 'Prorated'], prorate ? 1 : 0, (index) {
             setState(() => prorate = index == 1);
@@ -736,20 +827,26 @@ class _LoanFormState extends State<_LoanForm> {
         const SizedBox(height: 8),
         Text(
           mode == InterestMode.annual
-              ? 'Daily on remaining principal through the due date, using a 365-day year.'
+              ? context.label(
+                  'Daily on remaining principal through the due date, using a 365-day year.',
+                )
               : prorate
-              ? 'Interest follows days elapsed and remaining principal, up to the agreed term.'
-              : 'The full interest applies even when settled early.',
+              ? context.label(
+                  'Interest follows days elapsed and remaining principal, up to the agreed term.',
+                )
+              : context.label(
+                  'The full interest applies even when settled early.',
+                ),
           style: caption,
         ),
       ],
       if (preview != null) ...[
         const SizedBox(height: 16),
         Text(
-          'Due ${shortDate(preview.due)} · Interest ${money(preview.maturityInterest)}',
+          "${context.label('Due')} ${context.personal.date(day(preview.due))} · ${context.label('Interest')} ${context.cash(preview.maturityInterest)}",
         ),
         Text(
-          'Total at maturity ${money(preview.principal + preview.maturityInterest)}',
+          "${context.label('Total at maturity')} ${context.cash(preview.principal + preview.maturityInterest)}",
           style: heading,
         ),
       ],
@@ -763,11 +860,13 @@ class _LoanFormState extends State<_LoanForm> {
       appBar: AppBar(
         leading: appBackButton(context),
         title: Text(
-          widget.payment
-              ? 'Record repayment'
-              : original != null
-              ? 'Edit loan'
-              : _directions[widget.borrowed ? 1 : 0],
+          context.label(
+            widget.payment
+                ? 'Record repayment'
+                : original != null
+                ? 'Edit loan'
+                : _directions[widget.borrowed ? 1 : 0],
+          ),
         ),
       ),
       body: SafeArea(
@@ -787,16 +886,21 @@ class _LoanFormState extends State<_LoanForm> {
                     else
                       TextFormField(
                         initialValue: person,
-                        decoration: const InputDecoration(labelText: 'Person'),
+                        decoration: InputDecoration(
+                          labelText: context.label('Person'),
+                        ),
                         onChanged: (value) => setState(() => person = value),
-                        validator: (_) =>
-                            person.trim().isEmpty ? 'Enter a name' : null,
+                        validator: (_) => person.trim().isEmpty
+                            ? context.label('Enter a name')
+                            : null,
                       ),
                     if (termsLocked)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 12),
                         child: Text(
-                          'To change the financial terms, undo the recorded repayments first.',
+                          context.label(
+                            'To change the financial terms, undo the recorded repayments first.',
+                          ),
                           style: caption,
                         ),
                       )
@@ -805,7 +909,7 @@ class _LoanFormState extends State<_LoanForm> {
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.event_outlined),
                         title: Text(
-                          '${widget.payment ? "Payment date" : "Start date"} ${shortDate(date)}',
+                          "${context.label(widget.payment ? 'Payment date' : 'Start date')} ${context.personal.date(day(date))}",
                         ),
                         onTap: chooseDate,
                       ).withPress(),
@@ -816,10 +920,12 @@ class _LoanFormState extends State<_LoanForm> {
                         validator: (_) {
                           final paise = enteredAmount;
                           if (paise == null)
-                            return 'Enter a positive amount with up to two decimals';
+                            return context.label(
+                              'Enter a positive amount with up to two decimals',
+                            );
                           if (widget.payment &&
                               paise > widget.loan!.balance(date).total)
-                            return 'Amount exceeds balance';
+                            return context.label('Amount exceeds balance');
                           return null;
                         },
                       ),
@@ -846,15 +952,17 @@ class _LoanFormState extends State<_LoanForm> {
                             : (value) => setState(
                                 () => countAsSpending = value ?? false,
                               ),
-                        title: const Text('Count as spending'),
-                        subtitle: const Text(
-                          'Only unpaid principal counts toward daily spending and the budget on the lending date.',
+                        title: Text(context.label('Count as spending')),
+                        subtitle: Text(
+                          context.label(
+                            'Only unpaid principal counts toward daily spending and the budget on the lending date.',
+                          ),
                           style: caption,
                         ),
                       ).withPress(),
                     if (error != null)
                       Text(
-                        error!,
+                        context.label(error!),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),

@@ -73,12 +73,13 @@ object Reminders {
             alarms.cancel(wake)
         }
         val manager = c.getSystemService(NotificationManager::class.java)
+        val title = plan["title"] as? String ?: "Kuber"
         val alerts = plan["alerts"] as? Map<*, *>
         val posted = mutableSetOf<String>()
         if (active && allowed(c) && !alerts.isNullOrEmpty()) {
             if (Build.VERSION.SDK_INT >= 26) {
                 manager.createNotificationChannel(NotificationChannel(
-                    CHANNEL, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT
+                    CHANNEL, title, NotificationManager.IMPORTANCE_DEFAULT
                 ))
             }
             val open = PendingIntent.getActivity(c, ID, Intent(c, MainActivity::class.java), FLAGS)
@@ -88,7 +89,7 @@ object Reminders {
                     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL)
                         else @Suppress("DEPRECATION") Notification.Builder(c)
                     manager.notify(key, ID, builder.setSmallIcon(R.drawable.ic_reminder)
-                        .setContentTitle("Kuber · Bill reminder").setContentText(message)
+                        .setContentTitle("Kuber · $title").setContentText(message)
                         .setVisibility(Notification.VISIBILITY_PRIVATE)
                         .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build())
                 }

@@ -2,7 +2,15 @@
 enum AssistantLanguage {
   english('en-IN', 'English'),
   hindi('hi-IN', 'हिन्दी'),
-  bengali('bn-IN', 'বাংলা');
+  bengali('bn-IN', 'বাংলা'),
+  tamil('ta-IN', 'தமிழ்'),
+  telugu('te-IN', 'తెలుగు'),
+  marathi('mr-IN', 'मराठी'),
+  gujarati('gu-IN', 'ગુજરાતી'),
+  kannada('kn-IN', 'ಕನ್ನಡ'),
+  malayalam('ml-IN', 'മലയാളം'),
+  punjabi('pa-IN', 'ਪੰਜਾਬੀ'),
+  odia('od-IN', 'ଓଡ଼ିଆ');
 
   const AssistantLanguage(this.code, this.label);
   final String code, label;

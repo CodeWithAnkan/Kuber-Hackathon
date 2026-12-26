@@ -12,6 +12,9 @@ import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_transport.dart';
 
 class _Fake implements AssistantTransport {
+  @override
+  Future<String> translate(String text, String source, String target) async =>
+      text;
   bool cancelled = false;
   @override
   Future<AssistantSession> redeemSession(String deviceSecret) async =>

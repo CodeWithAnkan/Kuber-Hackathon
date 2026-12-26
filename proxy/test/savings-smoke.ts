@@ -188,7 +188,12 @@ export async function savingsRun(
     {
       ...limits,
       apiKey,
-      daily: { chat: Math.min(4, limits.daily.chat), transcribe: 0, speak: 0 },
+      daily: {
+        chat: Math.min(4, limits.daily.chat),
+        transcribe: 0,
+        speak: 0,
+        translate: 0,
+      },
     },
     {
       send: async (url, init) => {

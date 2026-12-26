@@ -1,3 +1,9 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'assistant/assistant_preferences.dart';
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -9,7 +15,6 @@ import 'app_update.dart';
 import 'backup.dart';
 import 'carbon.dart';
 import 'ledger.dart';
-import 'family.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -55,7 +60,12 @@ class UpdateNotices extends ValueNotifier<Widget?> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(message, style: const TextStyle(color: ice)),
+                  child: Builder(
+                    builder: (context) => Text(
+                      context.label(message),
+                      style: const TextStyle(color: ice),
+                    ),
+                  ),
                 ),
               ),
               if (onAction != null)
@@ -65,7 +75,9 @@ class UpdateNotices extends ValueNotifier<Widget?> {
                     dismiss();
                     onAction();
                   },
-                  child: Text(actionLabel),
+                  child: Builder(
+                    builder: (context) => Text(context.label(actionLabel)),
+                  ),
                 ).withPress(),
             ],
           ),
@@ -132,10 +144,8 @@ class SettingsScreen extends StatefulWidget {
     this.receipts,
     this.updateChecker,
     this.updateStatus,
-    this.family,
   });
   final Ledger ledger;
-  final FamilyService? family;
   final VoidCallback? onRestore;
   final AssistantConfig? assistantConfig;
   final ReceiptStore? receipts;
@@ -157,41 +167,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isDownloading = false;
   bool _installing = false;
   bool _backupBusy = false;
-  bool _deleting = false;
-
-  Future<void> _deleteAccount(FamilyService family) async {
-    final user = family.account;
-    if (user == null || _deleting) return;
-    if (family.admin && family.members.length > 1) {
-      _updates.show(
-        'Transfer administration in Manage family before deleting your account.',
-        Icons.info_outline,
-      );
-      return;
-    }
-    final confirmed = await confirmChange(
-      context,
-      'Delete cloud account?',
-      'Permanently delete your Kuber account, shared entries, comments and pending Family changes, including entries in past families. '
-          'If you are the last administrator with no other members, the entire family will be deleted. '
-          'Your Google account and Personal ledger on this device stay intact.',
-      'Delete account',
-    );
-    if (!mounted || !confirmed) return;
-    setState(() => _deleting = true);
-    try {
-      await family.deleteAccount(user);
-      if (mounted)
-        _updates.show(
-          'Cloud account deleted. Personal data is unchanged.',
-          Icons.check_circle_outline,
-        );
-    } catch (e) {
-      if (mounted) _updates.show(FamilyService.message(e), Icons.info_outline);
-    } finally {
-      if (mounted) setState(() => _deleting = false);
-    }
-  }
 
   DownloadProgress? _downloadProgress;
   String? _backupProgress;
@@ -267,16 +242,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showDialog(
       context: context,
       builder: (ctx) => LedgerDialog(
-        title: 'Update Available: ${release.versionName}',
+        title: context.personal.index == 0
+            ? 'Update Available: ${release.versionName}'
+            : "${context.label('Update available')} · ${release.versionName}",
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Build ${release.versionCode}', style: caption),
+            Text(
+              context.personal.index == 0
+                  ? 'Build ${release.versionCode}'
+                  : "${context.label('Version')} · ${context.personal.digits('${release.versionCode}')}",
+              style: caption,
+            ),
             const SizedBox(height: 12),
-            const Text(
-              'Release notes:',
-              style: TextStyle(fontWeight: FontWeight.bold),
+            Text(
+              context.label('Release notes:'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(release.releaseNotes),
@@ -407,11 +389,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (ctx) => LedgerDialog(
             title: 'Replace this ledger?',
             content: Text(
-              'Backup from ${shortDate(checked.created.toLocal())} ${checked.created.toLocal().toString().substring(11, 16)}\n\n'
-              '${checked.bills} bills · ${checked.expenses} spending entries\n'
-              '${checked.schedules} active schedules · ${checked.receipts} receipts\n\n'
-              '${checked.loans} loans\n\nThis replaces all current bills, expenses, loans, budgets, schedules and receipts. '
-              'It does not merge records. Export a backup of your current data first if you want to keep it.',
+              context.personal.index == 0
+                  ? 'Backup from ${shortDate(checked.created.toLocal())} ${checked.created.toLocal().toString().substring(11, 16)}\n\n'
+                        '${checked.bills} bills · ${checked.expenses} spending entries\n'
+                        '${checked.schedules} active schedules · ${checked.receipts} receipts\n\n'
+                        '${checked.loans} loans\n\nThis replaces all current bills, expenses, loans, budgets, schedules and receipts. '
+                        'It does not merge records. Export a backup of your current data first if you want to keep it.'
+                  : context.personal.digits(
+                          '${shortDate(checked.created.toLocal())} · ${checked.bills} ${context.personal.tr('bill')} · ${checked.expenses} ${context.personal.tr('entries')} · ${checked.schedules} ${context.personal.tr('schedule')} · ${checked.receipts} ${context.personal.tr('receipt')} · ${checked.loans} ${context.personal.tr('loan')}\n\n',
+                        ) +
+                        context.personal.tr('replace'),
             ),
             actions: FormActions(
               cancelLabel: 'Keep current data',
@@ -432,16 +419,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case BackupOutcome.restored:
         widget.onRestore?.call();
         messenger.showSnackBar(
-          const SnackBar(content: Text('Ledger restored.')),
+          SnackBar(content: Text(context.label('Ledger restored.'))),
         );
       case BackupOutcome.saved:
-        messenger.showSnackBar(const SnackBar(content: Text('Backup saved.')));
+        messenger.showSnackBar(
+          SnackBar(content: Text(context.label('Backup saved.'))),
+        );
       case BackupOutcome.failed:
         final error = report.error;
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              error is BackupFailure
+              context.personal.index != 0
+                  ? (report.committed
+                        ? context.words('restore ready')
+                        : error is BackupFailure
+                        ? context.label(error.message)
+                        : restore
+                        ? context.label(
+                            'Could not restore this backup. Your current ledger was kept.',
+                          )
+                        : context.personal.tr('failed'))
+                  : error is BackupFailure
                   ? error.message
                   : report.committed
                   ? 'Ledger restored. Reopen this screen to refresh.'
@@ -464,7 +463,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     child: Scaffold(
       appBar: AppBar(
         leading: appBackButton(context),
-        title: const Text('Settings'),
+        title: Text(context.label('Settings')),
       ),
       body: SafeArea(
         top: false,
@@ -475,8 +474,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
               children: [
                 _section(
-                  'BACKUP & RESTORE',
-                  hint: '.kuber · Max 100 MB',
+                  context.label('BACKUP & RESTORE'),
+                  hint: context.personal.index == 0
+                      ? '.kuber · Max 100 MB'
+                      : '.kuber · ${context.personal.tr('maximum')} ${context.personal.digits('100')} MB',
                   children: [
                     _backupAction(restore: false),
                     _divider,
@@ -488,26 +489,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             const LinearProgressIndicator(),
                             const SizedBox(height: 8),
-                            Text(_backupProgress!, style: caption),
+                            Text(
+                              context.personal.index == 0
+                                  ? _backupProgress!
+                                  : context.label(_backupProgress!),
+                              style: caption,
+                            ),
                           ],
                         ),
                       ),
                   ],
                 ),
+                ListTile(
+                  leading: const Icon(Icons.translate),
+                  title: Text(context.personal.tr('display')),
+                  trailing: DropdownButton<AssistantLanguage>(
+                    value: context.personal,
+                    items: [
+                      for (final lang in AssistantLanguage.values)
+                        DropdownMenuItem(value: lang, child: Text(lang.label)),
+                    ],
+                    onChanged: (lang) async {
+                      if (lang == null) return;
+                      try {
+                        await AssistantPreferences(SharedPreferencesAsync())
+                            .select(lang);
+                      } catch (_) {
+                        if (mounted)
+                          _messengerKey.currentState?.showSnackBar(
+                            SnackBar(
+                              content: Text(context.personal.tr('error')),
+                            ),
+                          );
+                      }
+                    },
+                  ),
+                ),
                 if (widget.assistantConfig case final config?)
                   _section(
-                    'PERSONAL',
+                    context.label('PERSONAL'),
                     children: [
                       InkWell(
                         onTap: _isDownloading || _installing || _backupBusy
                             ? null
-                            : () => openAssistant(context, config, settings: true),
+                            : () => openAssistant(
+                                context,
+                                config,
+                                personalLedger: widget.ledger,
+                                settings: true,
+                              ),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: _row(
                             Icons.auto_awesome_outlined,
                             'Kuber AI',
-                            description: 'Activation, language and privacy',
+                            description: context.label(
+                              'Activation, language and privacy',
+                            ),
                             trailing: const Icon(Icons.chevron_right),
                           ),
                         ),
@@ -515,7 +553,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 _section(
-                  'APP & UPDATES',
+                  context.label('APP & UPDATES'),
                   children: [
                     ValueListenableBuilder(
                       valueListenable: _status,
@@ -530,11 +568,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: const EdgeInsets.all(14),
                       child: _row(
                         Icons.info_outline,
-                        'Version',
+                        context.label('Version'),
                         trailing: Text(
                           _currentVersion.isEmpty
                               ? '—'
-                              : '$_currentVersion (build $_currentBuildNumber)',
+                              : context.personal.index == 0
+                              ? '$_currentVersion (build $_currentBuildNumber)'
+                              : '$_currentVersion ($_currentBuildNumber)',
                           textAlign: TextAlign.end,
                           style: caption.copyWith(fontWeight: FontWeight.w500),
                         ),
@@ -542,38 +582,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                if (widget.family case final family?)
-                  ListenableBuilder(
-                    listenable: family,
-                    builder: (context, _) => family.account == null
-                        ? const SizedBox.shrink()
-                        : _section(
-                            'ACCOUNT',
-                            danger: true,
-                            children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: _deleting || _backupBusy
-                                    ? null
-                                    : () => _deleteAccount(family),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: _row(
-                                    Icons.person_remove_outlined,
-                                    'Delete cloud account',
-                                    description: _deleting ? 'Deleting…' : 'Remove Family data and keep your Personal ledger.',
-                                    trailing: const Icon(
-                                      Icons.chevron_right,
-                                      color: _red,
-                                      size: 18,
-                                    ),
-                                    danger: true,
-                                  ),
-                                ),
-                              ).withPress(),
-                            ],
-                          ),
-                  ),
               ],
             ),
           ),
@@ -644,7 +652,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _backupAction({required bool restore}) {
     void run() => _runBackup(restore);
-    final enabled = !_backupBusy && !_deleting;
+    final enabled = !_backupBusy;
     final style = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(0, 42)),
       shape: const WidgetStatePropertyAll(StadiumBorder()),
@@ -660,8 +668,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           _row(
             restore ? Icons.history : Icons.cloud_upload_outlined,
-            restore ? 'Restore backup' : 'Create backup',
-            description: restore
+            restore
+                ? context.label('Restore backup')
+                : context.label('Create backup'),
+            description: context.personal.index != 0
+                ? context.personal.tr(restore ? 'replace' : 'backupPrivate')
+                : restore
                 ? 'Select a .kuber file to verify before replacing your ledger. Reminder permissions stay on this device.'
                 : 'Exports your full ledger and receipts. Unencrypted, so save to a private location.',
           ),
@@ -678,14 +690,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               icon: const Icon(Icons.folder_open, size: 17),
-              label: const Text('Choose backup'),
+              label: Text(context.label('Choose backup')),
             ).withPress()
           else
             FilledButton.icon(
               onPressed: enabled ? run : null,
               style: style,
               icon: const Icon(Icons.download_outlined, size: 17),
-              label: const Text('Save backup'),
+              label: Text(context.label('Save backup')),
             ).withPress(),
         ],
       ),
@@ -710,7 +722,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     };
     return Semantics(
       button: true,
-      hint: busy ? null : 'Check for updates',
+      hint: busy ? null : context.label('Check for updates'),
       child: InkWell(
         onTap: busy ? null : _checkForUpdates,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -718,14 +730,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: _row(
             Icons.system_update,
-            'App Updates',
-            description: description,
+            context.label('App Updates'),
+            description: context.label(description),
             trailing: action.isEmpty
                 ? const SizedBox.square(
                     dimension: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : BadgeText(action),
+                : BadgeText(context.personal.digits(context.label(action))),
           ),
         ),
       ).withPress(),

@@ -188,7 +188,7 @@ void main() {
       );
       expect(result.languageCode, isNull);
       expect(result.languageProbability, isNull);
-      expect(AssistantLanguage.fromCode('ta-IN'), isNull);
+      expect(AssistantLanguage.fromCode('ta-IN'), AssistantLanguage.tamil);
       await expectLater(
         client.chat(ChatTurn('t', 'unknown', turn.messages)),
         fails(FailureCode.validation),

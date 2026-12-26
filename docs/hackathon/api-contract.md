@@ -1,5 +1,20 @@
 # Day 2 handoff for Ayush
 
+## Current contract after integration
+
+Ankan now covers both roles. This section supersedes the historical handoff below.
+
+- English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Odia use `en-IN`, `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `mr-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `pa-IN` and `od-IN`. Automatic speech detection uses `unknown`. Bulbul uses dedicated v4 Flash personas, including the `or` voice tag for Odia.
+- Authenticated `POST /api/v1/translate` accepts exactly `{"text":"How can I budget?","source":"en-IN","target":"ta-IN"}`. The response carries `requestId`, `text` and `target`. Source may be `auto`. Use English as one side for explicit pairs. The proxy sets `mayura:v1`, modern colloquial mode, international numerals and an eight-second upstream limit. Reject empty input, more than 1,000 characters, numeric facts, credentials and structured payloads. The per-operation cap is `DAILY_TRANSLATE_LIMIT` (default 100), subject to existing combined device and global caps. Same bearer, no-store, quota and error envelope as chat.
+- The client can attach one translation hint to a masked mixed-language question. It retains the original. The client rejects expense and savings proposals on turns augmented with a hint. An English explanation without figures may be localized once before display and playback. Translation failure preserves the original. Static interface text and verified facts use local resources.
+- All eight tool schemas remain available. Disclosing a financial summary requires a current, approved snapshot. Denial sends only status. Private category labels, individual bills, saved chat and draft identifiers never enter tool results. The phone adds full local details to the display card separately.
+- A local savings estimate prefers observed spending through today when it supports a cut. Otherwise search the previous 12 months newest first for eligible spending. If only protected spending exists, show the latest observed period and the full shortfall. An explicit month fixes the baseline, including when it has no records. Missing activity prompts clarification. Never extrapolate a partial month.
+- Local cuts use integer paise and at most one fifth of each eligible category, excluding loan and bill payments and user exclusions. Compare with the next older active month when possible. A comparison scenario applies only the supported part of each cut in that month. These are display-only fields (`comparisonStart`, `comparisonPaise`, `monthlyScenarioPaise`). No projected result changes the ledger.
+- A short month-only follow-up can reuse the immediately preceding single savings report’s target on the device. The same language rules govern month selection and follow-up recognition. Other messages start a fresh turn. A historical budget question must not use the present-month local fallback.
+- Consent version 4 requires one new opt-in after Alpha 1. The installation identity, preferences and v1 history key are retained. The controller stores display-only `ReplyContent` in bounded secure history. The 20-entry, 64 KiB history evicts completed exchanges before pending drafts. A full set of pending drafts can prevent saving another exchange. The local draft enters editing, then confirming, then committed or discarded. Only an explicit save writes `Ledger.spendItems`. Stable item IDs and transactional reconciliation prevent duplicate retries. A restart checks for the confirmed IDs rather than inserting again. Clearing chat removes local drafts and receipts while preserving saved transactions.
+
+## Historical Day 2 contract
+
 Review `feature/sarvam-ai-integration-ankan` in [Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon) for the gateway, shared Flutter interfaces and all eight tool definitions. The [Day 1 checklist](day-1.md) records completed checks and pending integrations.
 
 Use `https://kuber-assistant-gateway.onrender.com` after rollout. The [Day 2 checklist](day-2.md) tracks deployment separately. Ankan completed the Home entry, activation screen, anonymous sessions and local saving of completed chat turns.
