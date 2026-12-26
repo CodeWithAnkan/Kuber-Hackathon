@@ -8,15 +8,73 @@ import 'assistant_config.dart';
 import 'assistant_models.dart';
 import 'assistant_tools.dart';
 
-/// One instance per controller. The credential provider is injected by the host.
-/// The controller persists the returned session and clears it on disable/revoke.
+/// AssistantDevice owns the session and supplies a renewing transport.
 abstract interface class AssistantTransport {
-  Future<AssistantSession> redeemSession(String accessCode);
+  Future<AssistantSession> redeemSession(String deviceSecret);
   Future<void> revokeSession();
   Future<Transcript> transcribe(VoiceClip clip, String language);
   Future<AssistantReply> chat(ChatTurn request);
   Future<SpeechAudio> speak(String text, String language);
   void cancel();
+}
+
+/// Only an authenticated gateway's pre-provider rejection permits replay.
+/// Every other failure needs a new user action. Never renew to sign out.
+final class RenewingTransport implements AssistantTransport {
+  RenewingTransport(this.inner, this.current, this.renew, this.now);
+  final AssistantTransport inner;
+  final AssistantSession? Function() current;
+  final Future<void> Function() renew;
+  final DateTime Function() now;
+  Future<void>? _pending;
+  int _generation = 0;
+
+  Future<T> _protected<T>(Future<T> Function() send) async {
+    final generation = _generation;
+    final initial = current();
+    if (initial != null &&
+        initial.expiresAt.isAfter(now().add(const Duration(seconds: 5)))) {
+      try {
+        return await send();
+      } on AssistantFailure catch (error) {
+        if (error.code != FailureCode.authRequired) rethrow;
+      }
+    }
+    void checkActive() {
+      if (generation != _generation)
+        throw const AssistantFailure(FailureCode.cancelled);
+    }
+
+    checkActive();
+    if (identical(initial, current())) {
+      await (_pending ??= renew().whenComplete(() {
+        if (generation == _generation) _pending = null;
+      }));
+    }
+    checkActive();
+    return send();
+  }
+
+  @override
+  Future<AssistantReply> chat(ChatTurn turn) =>
+      _protected(() => inner.chat(turn));
+  @override
+  Future<Transcript> transcribe(VoiceClip clip, String language) =>
+      _protected(() => inner.transcribe(clip, language));
+  @override
+  Future<SpeechAudio> speak(String text, String language) =>
+      _protected(() => inner.speak(text, language));
+  @override
+  Future<AssistantSession> redeemSession(String deviceSecret) =>
+      inner.redeemSession(deviceSecret);
+  @override
+  Future<void> revokeSession() => inner.revokeSession();
+  @override
+  void cancel() {
+    _generation++;
+    _pending = null;
+    inner.cancel();
+  }
 }
 
 /// Each call owns its client. The host supplies the active session in memory
@@ -42,10 +100,13 @@ final class HttpAssistantTransport implements AssistantTransport {
   }
 
   @override
-  Future<AssistantSession> redeemSession(String accessCode) async {
-    if (accessCode.isEmpty || accessCode.length > 256) throw _invalid;
+  Future<AssistantSession> redeemSession(String deviceSecret) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(deviceSecret)) throw _invalid;
     final start = now().toUtc();
-    final data = await _post('session', body: {'accessCode': accessCode});
+    final data = await _request(
+      'session',
+      body: {'deviceSecret': deviceSecret},
+    );
     if (data['expiresIn'] != 900) throw _bad;
     final token = _required(data['accessToken']);
     if (!RegExp(r'^[a-zA-Z0-9._~-]+$').hasMatch(token)) throw _bad;
@@ -54,14 +115,14 @@ final class HttpAssistantTransport implements AssistantTransport {
 
   @override
   Future<void> revokeSession() async {
-    await _post('revoke');
+    await _request('revoke');
   }
 
   @override
   Future<Transcript> transcribe(VoiceClip clip, String language) async {
     if (language != AssistantLanguage.detectSpeech) _checkLanguage(language);
     _checkWav(clip.wav, recording: true);
-    final data = await _post(
+    final data = await _request(
       'transcribe',
       clip: clip,
       body: {'language': language},
@@ -88,7 +149,8 @@ final class HttpAssistantTransport implements AssistantTransport {
     _checkLanguage(request.language);
     if (request.messages.isEmpty) throw _invalid;
     if (request.messages.length > maxMessages) throw _large;
-    final data = await _post('chat', body: request.toJson());
+    final accept = _checkContext(request, now());
+    final data = await _request('chat', body: request.toJson());
     final id = _required(data['requestId']);
     final message = data['assistantMessage'];
     if (message is! Map<String, dynamic> || message['role'] != 'assistant')
@@ -113,11 +175,7 @@ final class HttpAssistantTransport implements AssistantTransport {
       _required(fn['name']),
       _required(fn['arguments']),
     );
-    try {
-      validateTool(parsed, now());
-    } on FormatException {
-      throw _bad;
-    }
+    accept(parsed);
     return AssistantReply(
       id,
       AssistantMessage(null, calls: [parsed]),
@@ -129,14 +187,14 @@ final class HttpAssistantTransport implements AssistantTransport {
   Future<SpeechAudio> speak(String text, String language) async {
     _checkLanguage(language);
     if (text.trim().isEmpty || text.length > 1000) throw _invalid;
-    final data = await _post(
+    final data = await _request(
       'speak',
       body: {'text': text, 'language': language},
     );
     return SpeechAudio(_required(data['requestId']), data['wav'] as Uint8List);
   }
 
-  Future<Map<String, dynamic>> _post(
+  Future<Map<String, dynamic>> _request(
     String route, {
     Map<String, Object?>? body,
     VoiceClip? clip,
@@ -208,6 +266,26 @@ final class HttpAssistantTransport implements AssistantTransport {
   ) async {
     final r = await client.send(request);
     if (r.statusCode != (route == 'revoke' ? 204 : 200)) {
+      // Reject intermediary 401s. Only Kuber's auth middleware emits this
+      // envelope before the provider is called.
+      if (r.statusCode == 401) {
+        final id = r.headers['x-request-id'];
+        if (id == null ||
+            id.isEmpty ||
+            r.headers['content-type']?.split(';').first != 'application/json')
+          throw _bad;
+        final buffer = BytesBuilder();
+        await for (final part in r.stream) {
+          if (buffer.length + part.length > 2048) throw _bad;
+          buffer.add(part);
+        }
+        final data = jsonDecode(utf8.decode(buffer.takeBytes()));
+        final error = data is Map ? data['error'] : null;
+        if (error is! Map ||
+            error['code'] != 'AUTH_REQUIRED' ||
+            error['requestId'] != id)
+          throw _bad;
+      }
       final code = switch (r.statusCode) {
         400 => FailureCode.validation,
         401 => FailureCode.authRequired,
@@ -252,6 +330,55 @@ final class HttpAssistantTransport implements AssistantTransport {
     if (data is! Map<String, dynamic>) throw _bad;
     return data;
   }
+}
+
+/// Only the current reviewed text and its paired calls may leave this device.
+/// Return a validator for the next provider call, including the final-round cap.
+void Function(AssistantToolCall) _checkContext(ChatTurn turn, DateTime today) {
+  final messages = turn.messages;
+  final first = messages.first;
+  if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(turn.turnId) ||
+      first is! UserMessage ||
+      first.content.trim().isEmpty)
+    throw _invalid;
+  final ids = <String>{}, signatures = <String>{};
+  final pending = <String, AssistantToolCall>{};
+  var rounds = 0;
+  void add(AssistantToolCall call, AssistantFailure failure) {
+    try {
+      final args = validateTool(call, today);
+      if (!ids.add(call.id) || !signatures.add(toolSignature(call, args)))
+        throw failure;
+      pending[call.id] = call;
+    } on FormatException {
+      throw failure;
+    }
+  }
+
+  for (final message in messages.skip(1)) {
+    if (message is AssistantMessage) {
+      if (pending.isNotEmpty || message.calls.isEmpty) throw _invalid;
+      if (++rounds > maxToolRounds ||
+          ids.length + message.calls.length > maxToolCalls)
+        throw _large;
+      for (final call in message.calls) {
+        add(call, _invalid);
+      }
+    } else if (message is AssistantToolResult) {
+      final call = pending.remove(message.callId);
+      if (call == null || !message.matches(turn.turnId, call)) throw _invalid;
+    } else {
+      throw _invalid;
+    }
+  }
+  if (pending.isNotEmpty) throw _invalid;
+  return (call) {
+    if (rounds >= maxToolRounds ||
+        ids.length >= maxToolCalls ||
+        messages.length + 2 > maxMessages)
+      throw _bad;
+    add(call, _bad);
+  };
 }
 
 const _invalid = AssistantFailure(FailureCode.validation);

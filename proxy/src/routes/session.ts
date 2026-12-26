@@ -3,7 +3,9 @@ import { z } from "zod";
 import type { Sessions } from "../auth.js";
 import type { Limits } from "../limits.js";
 
-const redemption = z.strictObject({ accessCode: z.string().min(1).max(256) });
+const redemption = z.strictObject({
+  deviceSecret: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
 export function sessionRoutes(sessions: Sessions, limits: Limits) {
   const router = express.Router();
   router.post(
@@ -14,8 +16,8 @@ export function sessionRoutes(sessions: Sessions, limits: Limits) {
     },
     express.json({ limit: 1024, inflate: false }),
     async (req, res) => {
-      const { accessCode } = redemption.parse(req.body);
-      res.json(await sessions.redeem(accessCode));
+      const { deviceSecret } = redemption.parse(req.body);
+      res.json(await sessions.redeem(deviceSecret));
     },
   );
   router.post("/revoke", async (req, res) => {

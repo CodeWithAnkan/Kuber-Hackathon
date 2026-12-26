@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kuberai_mobile/assistant/assistant_config.dart';
 import 'package:kuberai_mobile/home_widgets.dart';
 import 'package:kuberai_mobile/ledger.dart';
 import 'package:kuberai_mobile/main.dart';
@@ -124,6 +125,42 @@ void main() {
     expect((await widgetSnapshot(ledger, date))['lentCount'], 0);
     await ledger.undoRepayment(await lent());
     expect(await widgetSnapshot(ledger, date), partial);
+  });
+
+  testWidgets('AI entry follows build flags and stays outside Family', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(home: LedgerScreen(ledger: ledger)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final entry = find.byTooltip('Kuber AI');
+    final available = AssistantConfig.resolve() != null;
+    expect(entry, available ? findsOneWidget : findsNothing);
+    if (available) {
+      final ai = tester.getCenter(entry);
+      final add = tester.getCenter(find.byTooltip('Add bill'));
+      expect(ai.dx, lessThan(add.dx));
+      expect(ai.dy, closeTo(add.dy, 1));
+      expect(entry.hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('Family').first);
+    await tester.pumpAndSettle();
+    expect(entry, findsNothing);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kuber AI'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Personal').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kuber AI'), available ? findsOneWidget : findsNothing);
+    expect(find.textContaining('Demo access code'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('cold launch and warm widget taps keep an open editor intact', (

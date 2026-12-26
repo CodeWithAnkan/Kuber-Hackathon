@@ -2,6 +2,7 @@ import express, { type RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { Sessions } from "./auth.js";
+import { checkQuotaStore, durableCharge } from "./quota.js";
 import { Limits } from "./limits.js";
 import { GatewayError, handleError } from "./errors.js";
 import { readConfig, type Config, type Operation } from "./config.js";
@@ -10,18 +11,33 @@ import { bindUpstream } from "./sarvam.js";
 import { chatRoute } from "./routes/chat.js";
 import { upload, transcribe } from "./routes/transcribe.js";
 
+import { speak } from "./routes/speak.js";
+
 export function createApp(
   config: Config,
   options: {
     now?: () => number;
     speak?: RequestHandler;
     send?: typeof fetch;
+    quotaSend?: typeof fetch;
     deadlineMs?: number;
   } = {},
 ) {
   const now = options.now ?? Date.now;
-  const sessions = new Sessions(config.codeHashes, now);
-  const limits = new Limits(config.daily, now);
+  const sessions = new Sessions(now);
+  const limits = new Limits(
+    config.daily,
+    now,
+    config.quota
+      ? durableCharge(config.quota, options.quotaSend)
+      : options.send
+        ? undefined
+        : () => {
+            throw new GatewayError("UNAVAILABLE");
+          },
+    config.deviceLimit,
+    config.globalLimit,
+  );
   const app = express();
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
@@ -36,7 +52,10 @@ export function createApp(
   app.use("/api/v1", sessionRoutes(sessions, limits));
   function protect(op: Operation): RequestHandler {
     return async (req, res, next) => {
-      const id = await sessions.verify(req.get("authorization"), op);
+      const { subject: id } = await sessions.verify(
+        req.get("authorization"),
+        op,
+      );
       if (res.destroyed) return;
       const release = limits.enter(id, op);
       res.once("close", release);
@@ -46,6 +65,7 @@ export function createApp(
       res.locals.sarvam = bindUpstream(
         config,
         limits,
+        id,
         op,
         res,
         options.send,
@@ -57,8 +77,7 @@ export function createApp(
   const json = express.json({ limit: "16kb", inflate: false });
   app.post("/api/v1/chat", protect("chat"), json, chatRoute(now));
   app.post("/api/v1/transcribe", protect("transcribe"), upload, transcribe);
-  if (options.speak)
-    app.post("/api/v1/speak", protect("speak"), json, options.speak);
+  app.post("/api/v1/speak", protect("speak"), json, options.speak ?? speak);
   app.use(() => {
     throw new GatewayError("VALIDATION");
   });
@@ -71,10 +90,20 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const config = readConfig();
+  if (config.quota && process.env.RENDER === "true") {
+    const status = await checkQuotaStore(durableCharge(config.quota));
+    console.info(
+      "Quota check",
+      status,
+      JSON.stringify({
+        device: config.deviceLimit,
+        global: config.globalLimit,
+        ...config.daily,
+      }),
+    );
+  }
   // Terminate HTTPS at the trusted local reverse proxy.
-  const host = process.env.RENDER === "true"
-    ? "0.0.0.0"
-    : "127.0.0.1";
+  const host = process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1";
 
   const server = createApp(config).listen(config.port, host);
   server.requestTimeout = 30000;

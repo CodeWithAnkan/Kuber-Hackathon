@@ -13,15 +13,16 @@ const count = z
   .pipe(z.int().nonnegative());
 const configuration = z.object({
   SARVAM_API_KEY: z.string().regex(/^[!-~]+$/),
-  DEMO_ACCESS_CODE_HASHES: z
+  DAILY_DEVICE_LIMIT: count.default(100),
+  DAILY_GLOBAL_LIMIT: count,
+  UPSTASH_REDIS_REST_URL: z
     .string()
-    .transform((s) => s.split(",").map((v) => v.trim().toLowerCase()))
-    .pipe(
-      z
-        .array(z.string().regex(/^[a-f0-9]{64}$/))
-        .min(1)
-        .max(10000),
-    ),
+    .regex(/^https:\/\/[a-z0-9-]+\.upstash\.io\/?$/)
+    .optional(),
+  UPSTASH_REDIS_REST_TOKEN: z
+    .string()
+    .regex(/^[!-~]+$/)
+    .optional(),
   PORT: count.pipe(z.int().min(1).max(65535)).default(8080),
   DAILY_CHAT_LIMIT: count,
   DAILY_STT_LIMIT: count,
@@ -32,10 +33,20 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   if (!result.success)
     throw new Error("Invalid or missing proxy environment settings");
   const data = result.data;
+  const url = data.UPSTASH_REDIS_REST_URL;
+  const token = data.UPSTASH_REDIS_REST_TOKEN;
+  if (
+    Boolean(url) !== Boolean(token) ||
+    ((env.RENDER === "true" || env.NODE_ENV === "production") && !url)
+  ) {
+    throw new Error("Invalid or missing proxy environment settings");
+  }
   return {
     port: data.PORT,
     apiKey: data.SARVAM_API_KEY,
-    codeHashes: data.DEMO_ACCESS_CODE_HASHES,
+    deviceLimit: data.DAILY_DEVICE_LIMIT,
+    globalLimit: data.DAILY_GLOBAL_LIMIT,
+    quota: url && token ? { url: new URL(url).origin, token } : undefined,
     daily: {
       chat: data.DAILY_CHAT_LIMIT,
       transcribe: data.DAILY_STT_LIMIT,

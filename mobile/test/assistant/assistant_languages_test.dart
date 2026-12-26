@@ -225,14 +225,14 @@ void main() {
       count++;
       if (r.url.path.endsWith('session')) {
         expect(r.headers.containsKey('authorization'), isFalse);
-        expect(jsonDecode(r.body)['accessCode'], 'demo');
+        expect(jsonDecode(r.body), {'deviceSecret': 'a' * 43});
         return json({'accessToken': 'synthetic', 'expiresIn': 900});
       }
       expect(r.headers['authorization'], 'Bearer synthetic');
       return http.Response('', 204);
     }, session: () => session);
     await expectLater(client.chat(turn), fails(FailureCode.authRequired));
-    session = await client.redeemSession('demo');
+    session = await client.redeemSession('a' * 43);
     expect(session.expiresAt, active.expiresAt.toUtc());
     await client.revokeSession();
     session = AssistantSession('expired', today);
@@ -243,7 +243,8 @@ void main() {
     for (final e in {
       302: FailureCode.upstreamBadResponse,
       400: FailureCode.validation,
-      401: FailureCode.authRequired,
+      // An unstructured 401 cannot establish a safe pre-provider rejection.
+      401: FailureCode.upstreamBadResponse,
       402: FailureCode.quotaExhausted,
       403: FailureCode.forbidden,
       413: FailureCode.tooLarge,

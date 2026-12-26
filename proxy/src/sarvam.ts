@@ -50,6 +50,7 @@ async function readJson(response: Response, cap: number) {
 export function bindUpstream(
   config: Config,
   limits: Limits,
+  subject: string,
   operation: Operation,
   res: ExpressResponse,
   send: typeof fetch = fetch,
@@ -68,12 +69,14 @@ export function bindUpstream(
       headers.set("content-type", "application/json");
       body = JSON.stringify({ ...payload, model: models[operation] });
     }
-    limits.charge(operation);
     const abort = new AbortController();
     const cancel = () => abort.abort();
     res.once("close", cancel);
     const timer = setTimeout(cancel, Math.min(remainingMs, deadline));
     try {
+      await limits.charge(operation, subject);
+      if (abort.signal.aborted || res.destroyed)
+        throw new GatewayError("UNAVAILABLE");
       const response = await send("https://api.sarvam.ai" + paths[operation], {
         method: "POST",
         headers,
@@ -83,6 +86,8 @@ export function bindUpstream(
       });
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
+        if (response.status === 401 || response.status === 403)
+          throw new GatewayError("UNAVAILABLE");
         if (response.status === 429) {
           const after = response.headers.get("retry-after") ?? "";
           const seconds = /^\d+$/.test(after)

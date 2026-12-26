@@ -23,7 +23,7 @@ final class AssistantConfig {
   static const renderOrigin = 'https://kuber-assistant-gateway.onrender.com';
 
   // Build settings contain public configuration only. The host supplies the
-  // user's runtime opt-in and redeems their code separately.
+  // user's runtime opt-in before AssistantDevice opens a session.
   static AssistantConfig? resolve({
     bool enabled = const bool.fromEnvironment('KUBER_AI_ENABLED'),
     String url = const String.fromEnvironment(

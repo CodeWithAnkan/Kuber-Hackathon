@@ -12,6 +12,9 @@ import 'extraction.dart';
 import 'receipt_import.dart';
 
 import 'settings.dart';
+import 'assistant/assistant_config.dart';
+import 'assistant/assistant_onboarding.dart';
+import 'assistant/assistant_screen.dart';
 import 'app_update.dart';
 
 import 'carbon.dart';
@@ -107,6 +110,7 @@ class LedgerScreen extends ConsumerStatefulWidget {
 }
 
 class _LedgerScreenState extends ConsumerState<LedgerScreen> {
+  final _assistant = AssistantConfig.resolve();
   late final AppLifecycleListener _lifecycle;
   final _updates = UpdateNotices();
   final _updateStatus = ValueNotifier<UpdateCheckStatus?>(null);
@@ -917,12 +921,23 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
+  Future<void> _openAssistant(AssistantConfig config) async {
+    if (busy || _showFamily || page != 0) return;
+    setState(() => busy = true);
+    try {
+      await openAssistant(context, config);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   void settings() => perform(() async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
         allowSnapshotting: false,
         builder: (_) => SettingsScreen(
+          assistantConfig: _showFamily ? null : _assistant,
           updateStatus: _updateStatus,
           family: _family,
           ledger: widget.ledger,
@@ -1126,19 +1141,35 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             ? null
             : Padding(
                 padding: const EdgeInsets.only(right: 4),
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: glow,
-                  ),
-                  child: FloatingActionButton(
-                    tooltip: 'Add bill',
-                    shape: const CircleBorder(),
-                    backgroundColor: ice,
-                    foregroundColor: coal,
-                    onPressed: busy ? null : chooseEntry,
-                    child: const Icon(Icons.add, size: 26),
-                  ).withPress(),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!familyHome && _assistant != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(left: 36),
+                        child: AssistantEntryButton(
+                          onPressed: busy
+                              ? null
+                              : () => _openAssistant(_assistant),
+                        ),
+                      ),
+                      const Spacer(),
+                    ],
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: glow,
+                      ),
+                      child: FloatingActionButton(
+                        tooltip: 'Add bill',
+                        shape: const CircleBorder(),
+                        backgroundColor: ice,
+                        foregroundColor: coal,
+                        onPressed: busy ? null : chooseEntry,
+                        child: const Icon(Icons.add, size: 26),
+                      ).withPress(),
+                    ),
+                  ],
                 ),
               ),
         body: Container(

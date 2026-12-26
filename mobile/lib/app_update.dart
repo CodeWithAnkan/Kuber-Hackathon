@@ -12,6 +12,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 /// Configuration for update checks.
 /// If [updateCheckUrl] is null, update checks are disabled.
 class UpdateConfig {
+  static const repository = 'https://github.com/CodeWithAnkan/Kuber-Hackathon';
+  static const channel = '$repository/releases/latest/download/latest.json';
   final String? updateCheckUrl;
 
   const UpdateConfig({this.updateCheckUrl});
@@ -70,6 +72,9 @@ enum UpdateFailure {
   /// The update host was unreachable, rate-limited or returned a server error.
   unavailable,
 
+  /// The channel has no public latest.json yet.
+  missingManifest,
+
   /// The manifest was fetched but could not be parsed or validated.
   invalidManifest,
 }
@@ -80,8 +85,9 @@ extension UpdateFailureMessage on UpdateFailure {
     UpdateFailure.notConfigured => 'Update service is not configured.',
     UpdateFailure.offline => 'No internet connection. Please try again.',
     UpdateFailure.timeout => 'Update check timed out. Please try again.',
-    UpdateFailure.unavailable =>
-      'Update service temporarily unavailable.',
+    UpdateFailure.unavailable => 'Update service temporarily unavailable.',
+    UpdateFailure.missingManifest =>
+      'No update information is available yet. Try again later.',
     UpdateFailure.invalidManifest => 'Unable to verify update information.',
   };
 }
@@ -187,12 +193,44 @@ class AppUpdateChecker {
     });
   }
 
+  static final _digest = RegExp(r'^[a-fA-F0-9]{64}$');
+
+  static bool _https(Uri? uri) =>
+      uri != null &&
+      uri.scheme == 'https' &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      !uri.hasFragment;
+
+  bool _allowedApk(String value, {String? version}) {
+    final uri = Uri.tryParse(value);
+    if (!_https(uri)) return false;
+    final source = config.updateCheckUrl;
+    if (source == null || source.isEmpty) return true;
+    final origin = Uri.tryParse(source);
+    if (!_https(origin) || origin!.origin != uri!.origin) return false;
+    if (origin.host != 'github.com') return true;
+    if (source != UpdateConfig.channel) return false;
+    final match = RegExp(
+      r'^/CodeWithAnkan/Kuber-Hackathon/releases/download/v([0-9]+\.[0-9]+\.[0-9]+)/kuber-signed\.apk$',
+    ).firstMatch(uri.path);
+    return match != null &&
+        !uri.hasQuery &&
+        (version == null || match[1] == version);
+  }
+
   Future<UpdateCheckResult> _performCheck() async {
     final url = config.updateCheckUrl;
     if (url == null || url.isEmpty) {
       return const UpdateCheckResult(
         UpdateCheckStatus.failed,
         failure: UpdateFailure.notConfigured,
+      );
+    }
+    if (!_https(Uri.tryParse(url))) {
+      return const UpdateCheckResult(
+        UpdateCheckStatus.failed,
+        failure: UpdateFailure.invalidManifest,
       );
     }
     try {
@@ -202,10 +240,7 @@ class AppUpdateChecker {
       final http.Response response;
       try {
         response = await httpClient!
-            .get(
-              Uri.parse(url),
-              headers: const {'Cache-Control': 'no-cache'},
-            )
+            .get(Uri.parse(url), headers: const {'Cache-Control': 'no-cache'})
             .timeout(checkTimeout);
       } on TimeoutException {
         return const UpdateCheckResult(
@@ -230,15 +265,17 @@ class AppUpdateChecker {
         debugPrint('Update check failed: HTTP ${response.statusCode}');
         return UpdateCheckResult(
           UpdateCheckStatus.failed,
-          failure: response.statusCode == 429 || response.statusCode >= 500
-              ? UpdateFailure.unavailable
-              : UpdateFailure.invalidManifest,
+          failure: switch (response.statusCode) {
+            404 => UpdateFailure.missingManifest,
+            429 || >= 500 => UpdateFailure.unavailable,
+            _ => UpdateFailure.invalidManifest,
+          },
         );
       }
 
       final AppRelease release;
       try {
-        final json = jsonDecode(response.body);
+        final json = jsonDecode(utf8.decode(response.bodyBytes));
         if (json is! Map) {
           throw const FormatException('manifest is not an object');
         }
@@ -250,8 +287,9 @@ class AppUpdateChecker {
         );
       }
       if (release.versionName.trim().isEmpty ||
-          release.apkUrl.trim().isEmpty ||
-          release.sha256.trim().isEmpty) {
+          release.versionCode <= 0 ||
+          !_allowedApk(release.apkUrl, version: release.versionName) ||
+          !_digest.hasMatch(release.sha256)) {
         return const UpdateCheckResult(
           UpdateCheckStatus.failed,
           failure: UpdateFailure.invalidManifest,
@@ -292,6 +330,9 @@ class AppUpdateChecker {
     String expectedSha256, {
     void Function(DownloadProgress)? onProgress,
   }) async {
+    if (!_allowedApk(url) || !_digest.hasMatch(expectedSha256)) {
+      return const ApkDownloadResult.failure(ApkDownloadFailure.unavailable);
+    }
     File? apkFile;
     IOSink? sink;
     try {
@@ -318,27 +359,29 @@ class AppUpdateChecker {
       sink = apkFile.openWrite();
       var downloadedBytes = 0;
 
-      final stream = streamedResponse.stream
-          .timeout(downloadChunkTimeout)
-          .map((bytes) {
-            downloadedBytes += bytes.length;
-            onProgress?.call(
-              DownloadProgress(
-                downloadedBytes: downloadedBytes,
-                totalBytes: contentLength,
-              ),
-            );
-            return bytes;
-          });
+      final stream = streamedResponse.stream.timeout(downloadChunkTimeout).map((
+        bytes,
+      ) {
+        downloadedBytes += bytes.length;
+        onProgress?.call(
+          DownloadProgress(
+            downloadedBytes: downloadedBytes,
+            totalBytes: contentLength,
+          ),
+        );
+        return bytes;
+      });
 
       await sink.addStream(stream);
       await sink.close();
 
       // Verify SHA-256 before the APK is offered for installation.
-      final fileBytes = await apkFile.readAsBytes();
-      final actualSha256 = sha256.convert(fileBytes).toString();
+      final actualSha256 = (await sha256.bind(apkFile.openRead()).single)
+          .toString();
       if (actualSha256.toLowerCase() != expectedSha256.toLowerCase()) {
-        debugPrint('SHA-256 mismatch: expected $expectedSha256, got $actualSha256');
+        debugPrint(
+          'SHA-256 mismatch: expected $expectedSha256, got $actualSha256',
+        );
         return await _failDownload(
           ApkDownloadFailure.hashMismatch,
           apkFile,
@@ -459,7 +502,9 @@ class ApkInstaller {
   /// Returns true if permission was granted or already had permission.
   static Future<bool> requestInstallPermission() async {
     try {
-      final result = await _channel.invokeMethod<bool>('requestInstallPermission');
+      final result = await _channel.invokeMethod<bool>(
+        'requestInstallPermission',
+      );
       return result ?? false;
     } on PlatformException catch (e) {
       debugPrint('Failed to request install permission: ${e.message}');

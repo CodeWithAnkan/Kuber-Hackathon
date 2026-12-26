@@ -231,21 +231,22 @@ flowchart LR
 
 ### At the gateway
 
-The [Express server](proxy/src/server.ts) keeps the Sarvam key on the server, fixes the upstream models and applies request limits and daily quotas. It has no finance database. Sessions, revocations and counters are held in memory on one instance.
+The [Express server](proxy/src/server.ts) keeps the Sarvam key on the server, fixes the upstream models and applies request limits and daily quotas. It has no finance database. Short rate windows and token revocations are in memory. The updated gateway reserves daily attempts in Upstash before contacting Sarvam. Redis stores daily counts under installation digests, global and operation keys.
 
-| Endpoint | Day 1 behavior |
+| Endpoint | Gateway contract |
 | --- | --- |
 | `GET /healthz` | Check that the gateway is running. |
-| `POST /api/v1/session` | Exchange a single-use access code for a 15-minute bearer token. |
+| `POST /api/v1/session` | Issue a revocable 15-minute bearer for a consenting installation. |
 | `POST /api/v1/chat` | Send a validated turn to `sarvam-105b` with `reasoning_effort` set to `"none"`. |
 | `POST /api/v1/transcribe` | Send up to 25 seconds of mono 16 kHz PCM16 WAV audio to `saaras:v4`. The entire multipart request is limited to 2 MiB. |
+| `POST /api/v1/speak` | Synthesize selected text with `bulbul:v4-flash` as mono 16 kHz PCM16 WAV. |
 | `POST /api/v1/revoke` | Revoke the current session. |
 
-Chat allows up to 16 messages, a 16 KiB JSON body, three tool rounds and five tool calls within 75 seconds. There are no automatic paid retries. The optional `/api/v1/speak` route is unregistered pending Bulbul v4 Flash integration.
+Chat allows up to 16 messages, a 16 KiB JSON body, three tool rounds and five tool calls within 75 seconds. There are no automatic paid retries. The local authenticated gateway returned HTTP 200 for live Bulbul requests in English, Hindi and Bengali, and for a Hindi Saaras transcription. Physical-device playback remains pending.
 
 ### Financial tools
 
-The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators](mobile/lib/assistant/assistant_tools.dart) cover eight tools. The mobile dispatcher that executes them against the ledger is pending.
+The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators](mobile/lib/assistant/assistant_tools.dart) cover eight tools. The [Personal dispatcher](mobile/lib/assistant/assistant_ledger.dart) reads the existing ledger, prepares exact approval previews and never writes. Expense drafts remain local. Financial preview and the controller tool loop remain pending.
 
 | Purpose | Tools |
 | --- | --- |
@@ -256,15 +257,15 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 
 ### Access controls
 
-The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). Each developer uses their own single-use access code. Only the SHA-256 hashes and provider key belong in Render's environment. Codes and session tokens stay out of Flutter build flags, assets and Git.
+The shared development gateway is [Kuber on Render](https://kuber-assistant-gateway.onrender.com/healthz). The shared demo is public. Everyone shares the usage allowance. The server keeps the Sarvam key and Redis credentials private.
 
-From `mobile/`, launch with the public settings below. The assistant defaults to off. The app still needs the Flutter controller and runtime code entry connected to the HTTP transport.
+Launch from `mobile/` with the public settings below. AI defaults to off. The new client service supports anonymous activation after explicit consent, silent renewal and up to 20 completed exchanges stored locally. Each new turn starts with the reviewed question. Only individually approved tool summaries leave Personal. On Personal Home, tap the glowing AI button, check the privacy disclosure and choose Get Started. Maybe Later returns to Home. Returning users go directly to chat.
 
 ```sh
 flutter run --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com
 ```
 
-Redeeming a code creates a 15-minute session. Revoking the session or letting it expire leaves the code consumed on that gateway instance. The following checks ran against Render on 25 December 2026 using synthetic inputs.
+The following historical checks used synthetic inputs against the earlier single-use Render build on 25 December 2026, before the local renewal and Bulbul changes.
 
 | Request | Expected protection | Observed HTTP |
 | --- | --- | ---: |
@@ -301,7 +302,7 @@ flutter analyze --no-pub lib/assistant test/assistant
 flutter test --no-pub test/assistant
 ```
 
-See the [gateway setup guide](proxy/README.md) for configuration, HTTPS and the separate paid probes. Keep credentials and local test reports out of Git.
+The gateway uses server-only Sarvam and Upstash credentials. Configure the two combined limits and three endpoint caps in Render using the [environment template](proxy/.env.example). Keep credentials and local test reports out of Git.
 
 ## Daily progress
 
@@ -310,4 +311,10 @@ See the [gateway setup guide](proxy/README.md) for configuration, HTTPS and the 
 - **Completed** — Authenticated gateway, eight tool contracts, live English savings and transcription checks, and local savings validation.
 - **Verified offline** — 52 gateway tests and 238 Flutter tests passed, including 23 assistant tests. TypeScript and Flutter analysis passed.
 
-**Still pending** — Connect the controller, language picker and local tool dispatcher, add consent and expense confirmation screens, and integrate voice playback. Verify the complete multilingual flow on a device.
+### Day 2 · 26 December 2026
+
+Tap the glowing AI button opposite Add on Personal Home. Review the disclosure, opt in and tap Get Started. Kuber opens a separate anonymous session for that installation. Later visits restore consent and renew the session on demand. Each question starts fresh, and disabling AI clears saved chat history.
+
+The [onboarding screen](mobile/lib/assistant/assistant_onboarding.dart) and [Personal dispatcher](mobile/lib/assistant/assistant_ledger.dart) are implemented. The gateway checks persistent daily quotas before each provider request. The offline suite covers two simulated installations with separate ledgers and histories.
+
+**Still pending** — Connect the controller tool loop, financial previews, microphone, voice review and playback, conversation history controls and confirmation-only expense saving. Verify the complete multilingual flow on a device.
