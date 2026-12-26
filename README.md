@@ -426,7 +426,6 @@ See [proxy documentation](proxy/README.md) for gateway details.
 | Flutter regression tests, including localization polish | 358 passed |
 | Gateway automated tests | 81 passed |
 | Offline release automation checks | 23 passed |
-
 | **Total automated checks** | **462 passed** |
 | Flutter static analysis | Passed |
 | TypeScript typecheck and gateway build | Passed |
