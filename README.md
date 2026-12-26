@@ -10,11 +10,9 @@ Kuber is a local-first Flutter expense ledger. Ask where your money went, check 
 
 [Run on Android](#run-on-android) · [Try the assistant](#try-the-assistant) · [Privacy](#privacy-and-consent) · [Financial tools](#financial-tools) · [Test results](#verification) · [Daily progress](#daily-progress)
 
-> **Day 2 demo** — Use [`bmember`](https://github.com/CodeWithAnkan/Kuber-Hackathon/tree/bmember) for the conversation, financial consent and voice features described below. The [tested implementation](https://github.com/CodeWithAnkan/Kuber-Hackathon/commit/797782f718e1867dfdaaa203b6b3696224521fd1) is awaiting integration into `main`.
-
 ## Run on Android
 
-Use Flutter 3.47 or newer with Dart 3.13 or newer within Dart 3.x and an Android device with USB debugging enabled. The Day 2 checks used Flutter 3.50.4 and Dart 3.14.4. From the repository root on `bmember`, run the following commands. Replace `DEVICE_ID` with the Android identifier shown by `flutter devices`.
+Use Flutter 3.47 or newer with Dart 3.13 or newer within Dart 3.x and an Android device with USB debugging enabled. The Day 2 checks used Flutter 3.50.4 and Dart 3.14.4. From the repository root, run the following commands. Replace `DEVICE_ID` with the Android identifier shown by `flutter devices`.
 
 ```sh
 cd mobile
@@ -46,25 +44,25 @@ AI is **off by default**. These flags enable the assistant entry point and selec
 ## Privacy and consent
 
 - **Activation** enables the assistant and local history. Returning users restore consent on the device. The [device service](mobile/lib/assistant/assistant_device.dart) renews sessions on demand.
-- **Financial disclosure** applies to one question. The [controller](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/lib/assistant/assistant_controller.dart) can include an approved summary again while completing that turn. Denying a request returns only a denial status for that call. Raw ledger rows and Family records stay outside the assistant’s requests.
+- **Financial disclosure** applies to one question. The [controller](mobile/lib/assistant/assistant_controller.dart) can include an approved summary again while completing that turn. Denying a request returns only a denial status for that call. Raw ledger rows and Family records stay outside the assistant’s requests.
 - **Conversation history** stores up to 20 completed exchanges within 64 KiB of [secure local storage](mobile/lib/assistant/assistant_history.dart). Each new question starts with the reviewed text. Previous conversations, tool messages and audio are excluded from that new request.
 - **Clear conversation history** removes saved exchanges from this device. **Revoke access and disable** also clears local activation and requests session revocation. Neither action changes the Personal ledger.
 
 ## Verification
 
-**Day 2 · 26 December 2026** — On `bmember`, 298 Flutter tests and 71 gateway tests passed. Flutter analysis, the gateway typecheck and the AI-enabled debug asset bundle also passed.
+**Day 2 · 26 December 2026** — 298 Flutter tests and 71 gateway tests passed. Flutter analysis, the gateway typecheck and the AI-enabled debug asset bundle also passed.
 
 | Scope | Evidence |
 | --- | --- |
-| Chat and financial tools | [Controller and ledger tests](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/test/assistant/assistant_roundtrip_test.dart) use mocked HTTP and an in-memory Drift ledger to check approval, denial, invalidation, timeouts, savings, unsaved drafts and history restoration. |
-| Interface and voice | [Screen tests](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/test/assistant/assistant_screen_test.dart) cover onboarding, review, retry, clearing and a 320dp layout with keyboard insets. [Voice tests](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/test/assistant/assistant_voice_test.dart) use a fake recorder and player with synthetic audio. |
+| Chat and financial tools | [Controller and ledger tests](mobile/test/assistant/assistant_roundtrip_test.dart) use mocked HTTP and an in-memory Drift ledger to check approval, denial, invalidation, timeouts, savings, unsaved drafts and history restoration. |
+| Interface and voice | [Screen tests](mobile/test/assistant/assistant_screen_test.dart) cover onboarding, review, retry, clearing and a 320dp layout with keyboard insets. [Voice tests](mobile/test/assistant/assistant_voice_test.dart) use a fake recorder and player with synthetic audio. |
 | Gateway | [Offline tests](proxy/test/) cover authentication, quotas, request validation and mocked provider responses. |
 
 **Still to verify on Android** — the device keyboard, microphone permissions, recording cleanup, speaker output, process restart and the complete multilingual flow through the deployed gateway. The [earlier live tests](#day-1-provider-checks) used synthetic inputs and are separate from these Flutter results.
 
 ## Architecture
 
-The [Flutter conversation screen](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/lib/assistant/assistant_screen.dart) uses the existing Personal ledger and authenticated gateway. Only the gateway calls Sarvam.
+The [Flutter conversation screen](mobile/lib/assistant/assistant_screen.dart) uses the existing Personal ledger and authenticated gateway. Only the gateway calls Sarvam.
 
 ```mermaid
 flowchart LR
@@ -89,7 +87,7 @@ flowchart LR
 ### On the device
 
 - The [Personal Ledger](mobile/lib/ledger.dart) owns transactions and the existing atomic `spendItems` write path. The [assistant dispatcher](mobile/lib/assistant/assistant_ledger.dart) only reads the injected Personal ledger.
-- The [HTTP transport](mobile/lib/assistant/assistant_transport.dart) validates and pairs tool calls with their results. The [voice controller](https://github.com/CodeWithAnkan/Kuber-Hackathon/blob/797782f718e1867dfdaaa203b6b3696224521fd1/mobile/lib/assistant/assistant_voice.dart) uses the same authenticated transport and cleans up temporary audio.
+- The [HTTP transport](mobile/lib/assistant/assistant_transport.dart) validates and pairs tool calls with their results. The [voice controller](mobile/lib/assistant/assistant_voice.dart) uses the same authenticated transport and cleans up temporary audio.
 - The [savings calculator](mobile/lib/assistant/savings_calculator.dart) uses integer paise. It checks each proposed cut against eligible spending from the last completed month. Eligible categories are dining, entertainment, shopping and subscriptions. A category can appear only once.
 - [Projected spending and shortfall](mobile/lib/assistant/assistant_models.dart) are calculated locally. Projected spending is the baseline minus valid cuts. If the cuts fall short of the target, the difference is the shortfall. Otherwise the shortfall is zero. Projections never change the ledger.
 
