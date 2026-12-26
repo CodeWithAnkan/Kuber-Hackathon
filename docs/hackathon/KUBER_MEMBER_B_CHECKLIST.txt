@@ -1,0 +1,161 @@
+KUBER AI - MEMBER B CHECKLIST
+Sarvam AI Year-End Hackathon | Save More Money
+Ayush (Member B) | Ankan (Member A)
+Day 2 - 26 December 2026 | Branch: bmember
+
+[x] Completed or verified as described
+[ ] Pending
+[-] Deferred or owned by Ankan
+
+1. PROJECT REVIEW
+[x] Read AGENTS.md from Ankan's branch, both member plans, the master
+    plan, API contract, Day 2 handoff and UI-adjustments.md.
+[x] Compare main (9c05618) with Ankan's feature branch (52df52b).
+[x] Confirm matching Flutter and gateway runtime files.
+[x] Inspect Flutter architecture, authentication, transport, ledger,
+    financial tools, dependencies, tests and request lifecycle.
+[x] Inspect all 12 Stitch PNG and HTML pairs in the ZIP and folder.
+[ ] Compare against separate physical-device screenshots, unavailable
+    during this review.
+
+2. REPORTED ISSUES
+[x] A. Replace the controller's ledger-unavailable response with the
+    validated Personal dispatcher. Inject the ledger from both entry points.
+[x] B. Configure multiline text, newline, visible input, suggestions and
+    autocorrect. Disable autofill and personalized keyboard learning.
+[x] C. Display completed replies, restore saved exchanges and handle
+    failures without saving partial or duplicate turns.
+[ ] Verify A, B and C on a physical Android phone with the live gateway.
+
+3. STITCH SCREEN CHECKLIST
+[x] Personal Home - preserve glowing assistant entry and Family guard.
+[x] 01 Onboarding - preserve opt-in and automatic anonymous activation.
+[x] 03 AI Home - language choices, metallic orb and four editable prompts.
+[x] 04 Conversation - user bubbles, assistant replies and financial cards.
+[x] 05 Recording - microphone level, timer, stop and cancel.
+[x] 06 Transcript - editable review, record again and confirm Send.
+[x] 07 Playback - preview, progress, pause, resume and stop.
+[x] 08 Permission - dates, amounts, exact payload, allow once and deny.
+[x] 09 Transaction draft - read-only items and total.
+[x] 10 Budget and savings - actual spending, projected cuts and shortfall.
+[x] 11 Settings - language, detection, privacy, clear and revoke.
+[x] 12 Recovery - loading, cancellation, errors and manual retry.
+[x] Reuse Carbon & Ice, Geist, Glass, safe areas and reduced motion.
+[x] Inspect Flutter renders of Home, consent and reply with synthetic data.
+[ ] Check all layouts, native fonts and accessibility on Android.
+
+4. TEXT, HISTORY AND PRIVACY
+[x] Support English, Hindi and Bengali reply selection.
+[x] Review masked text and require explicit Send.
+[x] Show scrollable local history and move to the latest exchange.
+[x] Format replies and support copy and review again.
+[x] Show offline, authentication, timeout and quota errors.
+[x] Restore completed exchanges and confirm history clearing.
+[x] Keep display history out of new requests.
+[x] Preserve anonymous activation, secure storage, renewal and revocation.
+[x] Keep activation, audio, text, financial and read-aloud decisions separate.
+[x] Preserve Personal-only access and existing gateway security controls.
+[ ] Verify process restart, renewal and clearing on a physical device.
+
+5. FINANCIAL TOOL ORCHESTRATION
+[x] Reuse PersonalAssistantTools.prepareCall(), ConsentSnapshot.decide()
+    and tools.discard() for each turn.
+[x] Pair original typed tool calls with approved results or generic denials.
+[x] Reject invalid, stale and duplicate calls. Check for ledger changes.
+[x] Enforce 75 seconds, 3 tool rounds and 5 calls per turn.
+[x] Verify synthetic Personal totals against the local ledger.
+[x] Require separate approval for the savings baseline and projection.
+[x] Keep expense proposals local and unsaved.
+
+All eight tools connected through the existing dispatcher
+[x] get_month_summary
+[x] get_category_breakdown
+[x] get_budget_status
+[x] get_outstanding_summary
+[x] get_recurring_summary
+[x] compare_months
+[x] propose_expenses - read-only
+[x] propose_savings - projection only
+
+6. SAARAS V4 - SPEECH TO TEXT
+[x] Request consent and microphone permission.
+[x] Start, stop and cancel recording.
+[x] Show duration and microphone activity. Stop at 25 seconds.
+[x] Use private temporary mono 16 kHz PCM16 WAV files.
+[x] Implement cleanup on completion, cancellation, failure and reopening.
+[x] Use authenticated transcription with automatic or selected language.
+[x] Allow transcript edits and require explicit confirmation before chat.
+[ ] Verify hardware recording, permission prompts, interruption and cleanup.
+[ ] Verify live transcription with approved synthetic audio.
+
+7. BULBUL V4 FLASH - TEXT TO SPEECH
+[x] Preview selected text or a bounded excerpt before synthesis.
+[x] Use authenticated synthesis in the selected language.
+[x] Show loading, playback progress, pause, resume, stop and errors.
+[x] Prevent overlapping operations and cache the latest clip for replay.
+[x] Stop on background or exit and clean up temporary playback files.
+[ ] Verify live synthesis, speaker output and pronunciation on Android.
+
+8. TEST EVIDENCE
+[x] Flutter analysis - no issues.
+[x] Flutter regression suite - 298 passed, including 19 added tests.
+[x] Gateway typecheck - passed.
+[x] Offline gateway tests - 71 passed.
+[x] Total automated tests - 369 passed.
+[x] AI-enabled unsigned Flutter debug asset bundle - built.
+[x] Narrow layout - 320 x 640 with simulated keyboard insets.
+[x] Mock HTTP, simulated secure storage, in-memory Drift, fake recorder
+    and player, synthetic audio and mocked provider responses.
+[x] Existing Personal, Family and non-AI regression tests passed.
+    Existing Drift warnings about multiple Ledger instances remain.
+[ ] Physical Android tests - ADB listed no connected device.
+[ ] Live Sarvam 105B, Saaras and Bulbul tests - separate approval required.
+    No paid provider calls were made during this work.
+
+9. GIT AND HANDOFF
+[x] Create bmember and publish its starting point to origin/bmember.
+[x] Review the local implementation and keep main unchanged.
+[x] Preserve the pre-existing untracked root package-lock.json.
+[x] Update KUBER_AYUSH_MEMBER_B_PLAN.md and docs/hackathon/day-2.md locally.
+    Keep the planning files in the separate bmember documentation commit.
+[x] Save local previews in mobile/ui-previews/bmember-day2/.
+[x] Obtain approval to commit and push the implementation.
+[x] Commit the reviewed application and test files as 797782f.
+[x] Push the implementation to origin/bmember and verify commit 797782f.
+[ ] Ankan to review and integrate the approved commit.
+
+Changed files under mobile/
+  lib/assistant/assistant_controller.dart
+  lib/assistant/assistant_screen.dart
+  lib/assistant/assistant_settings.dart
+  lib/assistant/assistant_onboarding.dart
+  lib/assistant/assistant_cards.dart
+  lib/assistant/assistant_widgets.dart
+  lib/assistant/assistant_voice.dart
+  lib/main.dart
+  lib/settings.dart
+  test/assistant/assistant_screen_test.dart
+  test/assistant/assistant_roundtrip_test.dart
+  test/assistant/assistant_voice_test.dart
+
+10. NEXT STEPS FOR ANKAN
+[ ] Run git fetch origin.
+[ ] Check git log --oneline origin/main..origin/bmember.
+[ ] Review git diff origin/main...origin/bmember -- mobile.
+[ ] On the approved integration branch, run git cherry-pick 797782f.
+[ ] From mobile/, run flutter pub get --enforce-lockfile.
+[ ] Connect an Android phone and replace DEVICE_ID in this command.
+
+flutter run -d DEVICE_ID --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com
+
+[ ] Test onboarding, restart, keyboard, Personal and Family navigation.
+[ ] With provider approval, test general chat, financial consent, totals
+    against Analytics, transcript editing and cached playback.
+
+11. DEFERRED WORK
+[-] Day 3 - editable expense drafts and validation.
+[-] Day 3 - confirmation locking, duplicate protection and atomic saves.
+[-] Day 3 - verified receipts and dashboard refresh.
+[-] Budget and savings writes require separate scope approval.
+[-] Ankan owns final integration, Render deployment, signing, versioning,
+    APK generation, latest.json and GitHub Release publication.
