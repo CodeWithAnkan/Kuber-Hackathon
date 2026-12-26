@@ -925,7 +925,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     if (busy || _showFamily || page != 0) return;
     setState(() => busy = true);
     try {
-      await openAssistant(context, config);
+      await openAssistant(context, config, personalLedger: widget.ledger);
     } finally {
       if (mounted) setState(() => busy = false);
     }

@@ -100,7 +100,7 @@ class _AssistantOnboardingState extends State<AssistantOnboarding> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final busy = controller.stage == AssistantStage.activating;
-    final ready = consent && !busy;
+    final ready = consent && !busy && !controller.coolingDown;
     return PopScope(
       canPop: !busy,
       child: Scaffold(

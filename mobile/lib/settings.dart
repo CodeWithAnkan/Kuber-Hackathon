@@ -501,7 +501,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       InkWell(
                         onTap: _isDownloading || _installing || _backupBusy
                             ? null
-                            : () => openAssistant(context, config, settings: true),
+                            : () => openAssistant(
+                                context,
+                                config,
+                                personalLedger: widget.ledger,
+                                settings: true,
+                              ),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
                           child: _row(

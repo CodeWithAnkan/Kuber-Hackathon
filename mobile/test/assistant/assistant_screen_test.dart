@@ -134,36 +134,72 @@ void main() {
         find.byType(TextField),
         'Budget for name@example.org',
       );
-      await tap(tester, 'Review message');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Review message'));
+      await tester.pumpAndSettle();
       expect(gateway.requests, isEmpty);
       expect(find.textContaining('name@example.org'), findsNothing);
       await tap(tester, 'Edit message');
       await tester.enterText(find.byType(TextField), 'চা ২৫.৫০');
-      await tap(tester, 'Review message');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Review message'));
+      await tester.pumpAndSettle();
       gateway.offline = true;
       await tap(tester, 'Send');
-      expect(find.text('Send'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
       expect(find.textContaining('connection'), findsOneWidget);
       expect(gateway.requests, hasLength(1));
       gateway.offline = false;
-      await tap(tester, 'Send');
+      await tap(tester, 'Retry');
       expect(
         gateway.requests.last.messages.single.toJson()['content'],
         'চা 25.50',
       );
       expect(find.textContaining('weekly'), findsOneWidget);
       expect((await c.device.history.load()).single.question, 'চা 25.50');
-      await tester.tap(find.byTooltip('Dismiss current exchange'));
+      await tester.tap(find.byTooltip('Clear history'));
       await tester.pumpAndSettle();
+      await tap(tester, 'Cancel');
+      expect(find.textContaining('weekly'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear history'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Clear history');
+      expect(await c.device.history.load(), isEmpty);
       expect(find.textContaining('weekly limit'), findsNothing);
       await tester.tap(find.byTooltip('AI settings'));
       await tester.pumpAndSettle();
       expect(find.text('Demo Access Code'), findsNothing);
       await tap(tester, 'Revoke access and disable');
+      await tap(tester, 'Disable');
       expect(gateway.revocations, 1);
       expect(find.text('Get Started'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('normal multiline composer at 320dp with keyboard open', (
+    tester,
+  ) async {
+    await open(tester);
+    await consent(tester);
+    await tap(tester, 'Get Started');
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.keyboardType, TextInputType.multiline);
+    expect(field.textInputAction, TextInputAction.newline);
+    expect(field.enableSuggestions, isTrue);
+    expect(field.autocorrect, isTrue);
+    expect(field.obscureText, isFalse);
+    expect(field.autofillHints, isNull);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.enterText(find.byType(TextField), 'बजट\nবাংলা');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Review message'));
+    await tester.pumpAndSettle();
+    expect(gateway.requests, isEmpty);
+    expect(find.text('बजट\nবাংলা'), findsOneWidget);
+  });
 }
