@@ -1,3 +1,5 @@
+import { localLabel, legacyLanguage } from "./recap-labels.js";
+import type { Language } from "./schemas.js";
 import { recap, rupees } from "./recap.js";
 import type { SavingsResult } from "./schemas.js";
 
@@ -16,7 +18,7 @@ const labels = {
   },
   "hi-IN": {
     title: "संभावित मासिक योजना",
-    baseline: "पिछले महीने का खर्च",
+    baseline: "दर्ज खर्च",
     target: "कटौती का लक्ष्य",
     reduction: "कुल प्रस्तावित कटौती",
     projected: "अनुमानित खर्च",
@@ -28,7 +30,7 @@ const labels = {
   },
   "bn-IN": {
     title: "সম্ভাব্য মাসিক পরিকল্পনা",
-    baseline: "গত মাসের খরচ",
+    baseline: "নথিভুক্ত খরচ",
     target: "খরচ কমানোর লক্ষ্য",
     reduction: "মোট প্রস্তাবিত হ্রাস",
     projected: "সম্ভাব্য খরচ",
@@ -40,12 +42,38 @@ const labels = {
   },
 };
 
-export function savingsRecap(
-  plan: SavingsResult,
-  language: keyof typeof labels,
-) {
-  const wording = labels[language];
-  const title = wording.title + " (" + plan.period.start.slice(0, 7) + ")";
+export function savingsRecap(plan: SavingsResult, language: Language) {
+  const wording = legacyLanguage(language)
+    ? labels[language]
+    : {
+        title: localLabel(language, "save"),
+        baseline: localLabel(language, "spent"),
+        target: localLabel(language, "goal"),
+        reduction: localLabel(language, "cut"),
+        projected: localLabel(language, "project"),
+        shortfall: localLabel(language, "gap"),
+        dining:
+          localLabel(language, "dining") + " · " + localLabel(language, "cut"),
+        shopping:
+          localLabel(language, "shopping") +
+          " · " +
+          localLabel(language, "cut"),
+        entertainment:
+          localLabel(language, "entertainment") +
+          " · " +
+          localLabel(language, "cut"),
+        subscription:
+          localLabel(language, "subscription") +
+          " · " +
+          localLabel(language, "cut"),
+      };
+  const partial =
+    plan.period.start.slice(0, 7) === plan.period.asOf.slice(0, 7);
+  const period = partial
+    ? plan.period.start + " – " + plan.period.asOf
+    : plan.period.start.slice(0, 7);
+  const title =
+    (partial ? wording.reduction : wording.title) + " (" + period + ")";
   const rows: [string, string][] = [
     [wording.baseline, rupees(plan.baselinePaise)],
     [wording.target, rupees(plan.targetPaise)],

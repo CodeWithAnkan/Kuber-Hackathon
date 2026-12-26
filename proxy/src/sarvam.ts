@@ -4,6 +4,7 @@ import type { Limits } from "./limits.js";
 import { GatewayError } from "./errors.js";
 
 const paths = {
+  translate: "/translate",
   chat: "/v2/chat/completions",
   transcribe: "/speech-to-text",
   speak: "/text-to-speech",
@@ -54,7 +55,11 @@ export function bindUpstream(
   operation: Operation,
   res: ExpressResponse,
   send: typeof fetch = fetch,
-  deadline = operation === "chat" ? 30000 : 20000,
+  deadline = operation === "chat"
+    ? 30000
+    : operation === "translate"
+      ? 8000
+      : 20000,
 ): Upstream {
   let used = false;
   return async (payload, remainingMs = deadline) => {

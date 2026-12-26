@@ -1,3 +1,5 @@
+import 'assistant/personal_language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
@@ -38,6 +40,7 @@ class _QuickAdd extends StatelessWidget {
   final ValueChanged<QuickAction> choose;
 
   Widget tile(
+    BuildContext context,
     QuickAction action,
     IconData icon,
     String label,
@@ -69,7 +72,7 @@ class _QuickAdd extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          label,
+          context.label(label),
           style: TextStyle(
             color: ink,
             fontSize: primary
@@ -82,7 +85,7 @@ class _QuickAdd extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          hint,
+          context.label(hint),
           style: TextStyle(
             color: primary ? const Color(0xff595d64) : silver,
             fontSize: primary ? 13 : 11.5,
@@ -182,17 +185,20 @@ class _QuickAdd extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Quick Add', style: heading.copyWith(fontSize: 20)),
+                      Text(
+                        context.label('Quick Add'),
+                        style: heading.copyWith(fontSize: 20),
+                      ),
                       const SizedBox(height: 3),
-                      const Text(
-                        'Scan a receipt or log an entry',
+                      Text(
+                        context.label('Scan a receipt or log an entry'),
                         style: caption,
                       ),
                     ],
                   ),
                 ),
                 IconButton.filled(
-                  tooltip: 'Close',
+                  tooltip: context.label('Close'),
                   onPressed: () => Navigator.pop(context),
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.white.withValues(alpha: .07),
@@ -204,6 +210,7 @@ class _QuickAdd extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             tile(
+              context,
               QuickAction.camera,
               Icons.camera_alt_outlined,
               'Scan with Camera',
@@ -213,12 +220,14 @@ class _QuickAdd extends StatelessWidget {
             const SizedBox(height: 9),
             pair(
               tile(
+                context,
                 QuickAction.gallery,
                 Icons.image_outlined,
                 'Receipt Photo',
                 'From gallery',
               ),
               tile(
+                context,
                 QuickAction.pdf,
                 Icons.picture_as_pdf_outlined,
                 'Local PDF',
@@ -226,8 +235,8 @@ class _QuickAdd extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 23),
-            const Text(
-              'MANUAL ENTRY',
+            Text(
+              context.label('MANUAL ENTRY'),
               style: TextStyle(
                 color: silver,
                 fontSize: 11,
@@ -238,6 +247,7 @@ class _QuickAdd extends StatelessWidget {
             const SizedBox(height: 10),
             pair(
               tile(
+                context,
                 QuickAction.expense,
                 Icons.payments_outlined,
                 'Add Expense',
@@ -245,6 +255,7 @@ class _QuickAdd extends StatelessWidget {
                 vertical: true,
               ),
               tile(
+                context,
                 QuickAction.bill,
                 Icons.edit_note_rounded,
                 'Enter Bill',
@@ -254,6 +265,7 @@ class _QuickAdd extends StatelessWidget {
             ),
             const SizedBox(height: 11),
             tile(
+              context,
               QuickAction.loans,
               Icons.handshake_outlined,
               'Record a Loan',

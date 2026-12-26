@@ -1,3 +1,4 @@
+import { translate } from "./routes/translate.js";
 import express, { type RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -75,6 +76,7 @@ export function createApp(
     };
   }
   const json = express.json({ limit: "16kb", inflate: false });
+  app.post("/api/v1/translate", protect("translate"), json, translate);
   app.post("/api/v1/chat", protect("chat"), json, chatRoute(now));
   app.post("/api/v1/transcribe", protect("transcribe"), upload, transcribe);
   app.post("/api/v1/speak", protect("speak"), json, options.speak ?? speak);

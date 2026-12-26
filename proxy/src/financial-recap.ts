@@ -1,3 +1,4 @@
+import { localLabel, legacyLanguage } from "./recap-labels.js";
 import { hundredths, recap, rupees } from "./recap.js";
 import { savingsRecap } from "./savings.js";
 import type { ApprovedResult, Language } from "./schemas.js";
@@ -28,22 +29,39 @@ function dates(p: { start: string; endExclusive: string }) {
 
 export function financialRecap(data: ApprovedResult, language: Language) {
   if ("cuts" in data) return savingsRecap(data, language);
-  const index = languages[language];
-  const label = (en: string, hi: string, bn: string) => [en, hi, bn][index]!;
+  const label = (
+    en: string,
+    hi: string,
+    bn: string,
+    ...keys: Parameters<typeof localLabel>[1][]
+  ) =>
+    legacyLanguage(language)
+      ? [en, hi, bn][languages[language]]!
+      : keys.length
+        ? keys.map((k) => localLabel(language, k)).join(" · ")
+        : "—";
   const category = (key: keyof typeof categoryLabels) =>
-    categoryLabels[key][index];
+    legacyLanguage(language)
+      ? categoryLabels[key][languages[language]]
+      : localLabel(language, key === "uncategorized" ? "unassigned" : key);
   const unavailable = label("Unavailable", "उपलब्ध नहीं", "উপলব্ধ নয়");
   const money = (amount: number | null) =>
     amount === null ? unavailable : rupees(amount);
-  const spent = label("Spent", "खर्च", "খরচ");
-  const budget = label("Budget", "बजट", "বাজেট");
-  const remaining = label("Remaining", "शेष", "অবশিষ্ট");
-  const outstanding = label("Outstanding bills", "बकाया बिल", "বকেয়া বিল");
+  const spent = label("Spent", "खर्च", "খরচ", "spent");
+  const budget = label("Budget", "बजट", "বাজেট", "budget");
+  const remaining = label("Remaining", "शेष", "অবশিষ্ট", "left");
+  const outstanding = label(
+    "Outstanding bills",
+    "बकाया बिल",
+    "বকেয়া বিল",
+    "bills",
+  );
   if ("status" in data) {
     const title = label(
       "Expense draft for review (unsaved)",
       "समीक्षा के लिए मसौदा (सहेजा नहीं गया)",
       "পর্যালোচনার খসড়া (সংরক্ষিত নয়)",
+      "draft",
     );
     return recap(
       title + " · " + data.date,
@@ -58,45 +76,59 @@ export function financialRecap(data: ApprovedResult, language: Language) {
       data.previousPaise === 0 || data.changeBasisPoints === null
         ? unavailable
         : hundredths(data.changeBasisPoints, "%");
-    return recap(label("Spending comparison", "खर्च की तुलना", "খরচের তুলনা"), [
+    return recap(
+      label(
+        "Spending comparison",
+        "खर्च की तुलना",
+        "খরচের তুলনা",
+        "spent",
+        "change",
+      ),
       [
-        label("Previous", "पिछली अवधि", "আগের সময়") +
-          " (" +
-          dates(data.previous) +
-          ")",
-        rupees(data.previousPaise),
+        [
+          label("Previous", "पिछली अवधि", "আগের সময়", "before") +
+            " (" +
+            dates(data.previous) +
+            ")",
+          rupees(data.previousPaise),
+        ],
+        [
+          label("Current", "वर्तमान अवधि", "বর্তমান সময়", "now") +
+            " (" +
+            dates(data.current) +
+            ")",
+          rupees(data.currentPaise),
+        ],
+        [label("Change", "बदलाव", "পরিবর্তন", "change"), change],
       ],
-      [
-        label("Current", "वर्तमान अवधि", "বর্তমান সময়") +
-          " (" +
-          dates(data.current) +
-          ")",
-        rupees(data.currentPaise),
-      ],
-      [label("Change", "बदलाव", "পরিবর্তন"), change],
-    ]);
+    );
   }
   if ("monthlyCount" in data) {
     return recap(
-      label("Recurring commitments", "नियमित देनदारियाँ", "পর্যায়ক্রমিক দায়") +
+      label(
+        "Recurring commitments",
+        "नियमित देनदारियाँ",
+        "পর্যায়ক্রমিক দায়",
+        "repeat",
+      ) +
         " (" +
         data.asOf +
         ")",
       [
         [
-          label("Monthly count", "मासिक संख्या", "মাসিক সংখ্যা"),
+          label("Monthly count", "मासिक संख्या", "মাসিক সংখ্যা", "month", "count"),
           String(data.monthlyCount),
         ],
         [
-          label("Monthly total", "मासिक कुल", "মাসিক মোট"),
+          label("Monthly total", "मासिक कुल", "মাসিক মোট", "month", "total"),
           rupees(data.monthlyPaise),
         ],
         [
-          label("Yearly count", "वार्षिक संख्या", "বার্ষিক সংখ্যা"),
+          label("Yearly count", "वार्षिक संख्या", "বার্ষিক সংখ্যা", "year", "count"),
           String(data.annualCount),
         ],
         [
-          label("Yearly total", "वार्षिक कुल", "বার্ষিক মোট"),
+          label("Yearly total", "वार्षिक कुल", "বার্ষিক মোট", "year", "total"),
           rupees(data.annualPaise),
         ],
       ],
@@ -105,20 +137,35 @@ export function financialRecap(data: ApprovedResult, language: Language) {
   if ("overdueCount" in data) {
     return recap(outstanding + " (" + data.asOf + ")", [
       [
-        label("Unpaid total", "कुल बकाया", "মোট বকেয়া"),
+        label("Unpaid total", "कुल बकाया", "মোট বকেয়া", "bills", "total"),
         rupees(data.outstandingPaise),
       ],
-      [label("Unpaid bills", "बकाया बिल", "বকেয়া বিল"), String(data.count)],
       [
-        label("Overdue bills", "विलंबित बिल", "মেয়াদোত্তীর্ণ বিল"),
+        label("Unpaid bills", "बकाया बिल", "বকেয়া বিল", "bills", "count"),
+        String(data.count),
+      ],
+      [
+        label(
+          "Overdue bills",
+          "विलंबित बिल",
+          "মেয়াদোত্তীর্ণ বিল",
+          "late",
+          "count",
+        ),
         String(data.overdueCount),
       ],
       [
-        label("Due within 7 days", "7 दिन में देय", "৭ দিনের মধ্যে প্রদেয়"),
+        label("Due within 7 days", "7 दिन में देय", "৭ দিনের মধ্যে প্রদেয়", "soon"),
         rupees(data.dueWithin7DaysPaise),
       ],
       [
-        label("Undated bills", "बिना तारीख के बिल", "তারিখহীন বিল"),
+        label(
+          "Undated bills",
+          "बिना तारीख के बिल",
+          "তারিখহীন বিল",
+          "undated",
+          "count",
+        ),
         String(data.undatedCount),
       ],
     ]);
@@ -129,7 +176,13 @@ export function financialRecap(data: ApprovedResult, language: Language) {
     for (const c of data.categories)
       rows.push([category(c.category), rupees(c.spentPaise)]);
     return recap(
-      label("Spending by category", "श्रेणीवार खर्च", "বিভাগ অনুযায়ী খরচ") + period,
+      label(
+        "Spending by category",
+        "श्रेणीवार खर्च",
+        "বিভাগ অনুযায়ী খরচ",
+        "category",
+        "spent",
+      ) + period,
       rows,
     );
   }
@@ -143,7 +196,13 @@ export function financialRecap(data: ApprovedResult, language: Language) {
       rupees(data.outstandingPaise),
     ]);
     return recap(
-      label("Monthly summary", "मासिक सारांश", "মাসিক সারাংশ") + period,
+      label(
+        "Monthly summary",
+        "मासिक सारांश",
+        "মাসিক সারাংশ",
+        "month",
+        "total",
+      ) + period,
       rows,
     );
   }
@@ -156,7 +215,7 @@ export function financialRecap(data: ApprovedResult, language: Language) {
     );
   }
   return recap(
-    label("Budget status", "बजट की स्थिति", "বাজেটের অবস্থা") + period,
+    label("Budget status", "बजट की स्थिति", "বাজেটের অবস্থা", "budget") + period,
     rows,
   );
 }

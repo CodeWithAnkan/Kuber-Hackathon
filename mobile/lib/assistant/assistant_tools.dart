@@ -190,10 +190,7 @@ ToolArguments validateTool(AssistantToolCall call, DateTime today) {
       final data = _fields(raw, {'month', 'targetPaise', 'cuts'});
       final cuts = data['cuts'];
       final baseline = month(data['month']);
-      if (baseline != monthKey(DateTime(today.year, today.month - 1)) ||
-          cuts is! List ||
-          cuts.length > 4)
-        _invalid();
+      if (cuts is! List || cuts.length > 4) _invalid();
       final seen = <String>{};
       return SavingsArguments(
         baseline,

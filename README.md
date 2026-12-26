@@ -2,7 +2,7 @@
 
 **Save More Money · Sarvam AI Year-End Hackathon**
 
-Kuber is a local-first Flutter expense ledger. Ask where your money went, check unpaid bills or work out how much you could save. The assistant supports **English, हिन्दी and বাংলা**. Your Personal ledger works offline. AI features require an internet connection and explicit opt-in.
+Kuber is a local-first Flutter expense ledger. Ask where your money went, check unpaid bills or work out how much you could save. This branch targets **हिन्दी, বাংলা, தமிழ், తెలుగు, मराठी, ગુજરાતી, ಕನ್ನಡ, മലയാളം, ਪੰਜਾਬੀ, ଓଡ଼ିଆ and English**. The new gateway routes require a matching deployment. Your Personal ledger works offline. AI features require an internet connection and explicit opt-in.
 
 > **“I spent ₹32,400 last month. Where could I cut ₹10,000?”**
 >
@@ -12,7 +12,7 @@ Kuber is a local-first Flutter expense ledger. Ask where your money went, check 
 
 ## Run on Android
 
-Use Flutter 3.47 or newer with Dart 3.13 or newer within Dart 3.x and an Android device with USB debugging enabled. The Day 2 checks used Flutter 3.50.4 and Dart 3.14.4. From the repository root, run the following commands. Replace `DEVICE_ID` with the Android identifier shown by `flutter devices`.
+Use Flutter 3.47 or newer with Dart 3.13 or newer within Dart 3.x and an Android device with USB debugging enabled. The continuation used Flutter 3.50.3 and Dart 3.14.3. From the repository root, run the following commands. Replace `DEVICE_ID` with the Android identifier shown by `flutter devices`.
 
 ```sh
 cd mobile
@@ -26,31 +26,34 @@ AI is **off by default**. These flags enable the assistant entry point and selec
 ## Try the assistant
 
 1. From **Personal Home**, tap the glowing AI button. Read the disclosure, check the opt-in box and select **Get Started**. Kuber creates an anonymous session for this installation. **Maybe Later** returns to Home.
-2. Choose a reply language. Type a question or tap a suggested prompt, then tap the up arrow to **Review message**. Check the text for personal details before tapping **Send**.
-3. For a question such as “How much have I spent this month?”, inspect the date range, totals and **Exact data to share**. Choose **Allow once** or **Don’t allow** for each requested summary.
-4. Read the response and compare the local financial card with Analytics. For a savings estimate, ask “How can I reduce spending by ₹5,000 a month?” Kuber requests separate approval for last month’s category breakdown and the proposed projection.
-
-**Expense proposals are read-only drafts.** The assistant cannot save expenses, change budgets, create goals or move money.
+2. Set the display language in Settings even while offline. In AI settings, choose a reply language or match the message automatically. Tap Send once. If masking changed sensitive text, inspect it before confirming.
+3. Check the summary and dates before choosing **Allow once** or **Don’t allow**. Individual bill names, deadlines and custom labels are added locally. Local answers need no summary upload.
+4. Ask “How can I save ₹5,000 every month?” The phone estimates reductions and any shortfall. Change the eligible categories under AI settings.
+5. Try “Spent ₹150 on lunch, ₹80 on transport and ₹30 on tea.” Review each row, correct the date, edit or remove items, then choose **Confirm & Save** or **Discard**. A local receipt appears only after the ledger transaction succeeds.
 
 ### Voice input and playback
 
 | Feature | How it works |
 | --- | --- |
-| **Saaras v4** · speech to text | Tap the microphone, review the audio disclosure and choose **Record**. Grant microphone access if prompted. **Stop** or the 25-second limit sends the clip for transcription. **Cancel** during recording discards it. Edit the transcript, review it and tap **Confirm & send** to submit it to chat. |
+| **Saaras v4** · speech to text | Tap the microphone, review the audio disclosure and choose **Record**. Grant microphone access if prompted. **Stop** or the 25-second limit sends the clip for transcription. **Cancel** during recording discards it. Edit the transcript and tap **Send** to submit it to chat. |
 | **Bulbul v4 Flash** · text to speech | Tap **Listen** on a reply, review the text or excerpt and choose **Play**. Pause, resume or stop playback. Kuber keeps the latest clip in memory for replay in the same language. |
 
 **AI settings** lets you choose the reply language independently of automatic speech detection. If a request fails, review the message before retrying. A paid request is never retried automatically.
 
 ## Privacy and consent
 
-- **Activation** enables the assistant and local history. Returning users restore consent on the device. The [device service](mobile/lib/assistant/assistant_device.dart) renews sessions on demand.
-- **Financial disclosure** applies to one question. The [controller](mobile/lib/assistant/assistant_controller.dart) can include an approved summary again while completing that turn. Denying a request returns only a denial status for that call. Raw ledger rows and Family records stay outside the assistant’s requests.
-- **Conversation history** stores up to 20 completed exchanges within 64 KiB of [secure local storage](mobile/lib/assistant/assistant_history.dart). Each new question starts with the reviewed text. Previous conversations, tool messages and audio are excluded from that new request.
+- **Activation** enables the assistant and local history. Alpha 1 users opt in again once for direct submission, optional translation and structured history. Existing conversations stay local. Subsequent launches restore consent on the device. The [device service](mobile/lib/assistant/assistant_device.dart) renews sessions on demand.
+- **Financial disclosure** applies to one question. The [controller](mobile/lib/assistant/assistant_controller.dart) can include an approved summary again while completing that turn. Denying a request returns only a denial status for that call. Raw ledger rows and private billing details stay outside the assistant’s requests.
+- **Conversation history** stores up to 20 completed exchanges within 64 KiB of [secure local storage](mobile/lib/assistant/assistant_history.dart). Pending drafts are retained ahead of finished exchanges. Each new question starts with the current masked text and, for eligible mixed-language questions, an optional Mayura hint. Previous conversations, tool messages and audio are excluded from that new request.
 - **Clear conversation history** removes saved exchanges from this device. **Revoke access and disable** also clears local activation and requests session revocation. Neither action changes the Personal ledger.
 
 ## Verification
 
-**Day 2 · 26 December 2026** — 298 Flutter tests and 71 gateway tests passed. Flutter analysis, the gateway typecheck and the AI-enabled debug asset bundle also passed.
+**Local verification · 26 December 2026** — 358 Flutter tests passed after localization polish. The unchanged gateway previously passed 81 tests and the release scripts passed 23 offline checks. Flutter analysis, TypeScript typecheck and gateway build passed. Android release compilation verified Flutter AOT, Kotlin, Java and resources for `com.kuberai.mobile.dev.hackathon` version `0.4.2+12` without signing or installing an APK. The v8 reopening fixture uses synthetic records and the unchanged ledger schema. Drift printed debug warnings about multiple test ledgers. Gradle reported deprecated plugin features.
+
+See the [eleven-language acceptance matrix](#language-verification) for the exact scope of synthetic and offline checks.
+
+**Earlier Day 2 baseline · 26 December 2026** — 298 Flutter tests and 71 gateway tests passed. Flutter analysis, the gateway typecheck and the AI-enabled debug asset bundle also passed.
 
 | Scope | Evidence |
 | --- | --- |
@@ -81,6 +84,8 @@ flowchart LR
     Voice -->|Audio or selected reply| Gateway
     Gateway -->|Chat and tool calls| Chat["Sarvam 105B"]
     Gateway -->|Transcribe| Speech["Saaras v4"]
+    Gateway -->|Optional plain language translation| Translation["Mayura v1"]
+    Client -->|Confirmed batch| Ledger
     Gateway -->|Synthesize| Playback["Bulbul v4 Flash"]
 ```
 
@@ -88,7 +93,8 @@ flowchart LR
 
 - The [Personal Ledger](mobile/lib/ledger.dart) owns transactions and the existing atomic `spendItems` write path. The [assistant dispatcher](mobile/lib/assistant/assistant_ledger.dart) only reads the injected Personal ledger.
 - The [HTTP transport](mobile/lib/assistant/assistant_transport.dart) validates and pairs tool calls with their results. The [voice controller](mobile/lib/assistant/assistant_voice.dart) uses the same authenticated transport and cleans up temporary audio.
-- The [savings calculator](mobile/lib/assistant/savings_calculator.dart) uses integer paise. It checks each proposed cut against eligible spending from the last completed month. Eligible categories are dining, entertainment, shopping and subscriptions. A category can appear only once.
+- The [savings calculator](mobile/lib/assistant/savings_calculator.dart) starts with this month’s recorded spending through today. If it cannot support a cut, Kuber checks the previous 12 months, newest first. Naming a month fixes the baseline. Ask “What about last month?” immediately after a savings plan to reuse the target locally. The comparison shows how much of each suggested cut an older month could have supported. Kuber never scales a partial month up to a full month.
+- Local cuts are capped at 20% per eligible category in integer paise. Dining, entertainment, shopping and subscriptions can each contribute once. Loan payments, bills and excluded categories are protected. Kuber checks provider proposals against approved eligible spending.
 - [Projected spending and shortfall](mobile/lib/assistant/assistant_models.dart) are calculated locally. Projected spending is the baseline minus valid cuts. If the cuts fall short of the target, the difference is the shortfall. Otherwise the shortfall is zero. Projections never change the ledger.
 
 ### At the gateway
@@ -101,6 +107,7 @@ The [Express server](proxy/src/server.ts) keeps the Sarvam key on the server, fi
 | `POST /api/v1/session` | Issue a revocable 15-minute bearer for a consenting installation. |
 | `POST /api/v1/chat` | Send a validated turn to `sarvam-105b` with `reasoning_effort` set to `"none"`. |
 | `POST /api/v1/transcribe` | Send up to 25 seconds of mono 16 kHz PCM16 WAV audio to `saaras:v4`. The entire multipart request is limited to 2 MiB. |
+| `POST /api/v1/translate` | Optional conversational translation with `mayura:v1`. Only plain text up to 1,000 characters is accepted. Financial cards use local resources. |
 | `POST /api/v1/speak` | Synthesize up to 1,000 characters of selected text with `bulbul:v4-flash` as mono 16 kHz PCM16 WAV. |
 | `POST /api/v1/revoke` | Revoke the current session. |
 
@@ -114,7 +121,7 @@ The [gateway tool definitions](proxy/src/tools.ts) and [Dart argument validators
 | --- | --- |
 | Review spending | `get_month_summary`, `get_category_breakdown`, `compare_months` |
 | Check budgets and obligations | `get_budget_status`, `get_outstanding_summary`, `get_recurring_summary` |
-| Preview up to 10 proposed expenses without saving | `propose_expenses` |
+| Review up to ten drafts before separate local confirmation | `propose_expenses` |
 | Propose category cuts against a savings target | `propose_savings` |
 
 ## Run the assistant checks
@@ -141,7 +148,7 @@ flutter test --no-pub --concurrency=2 --dart-define=KUBER_AI_ENABLED=true --dart
 
 For a focused run, append `test/assistant` to the Flutter test command.
 
-The gateway uses server-only Sarvam and Upstash credentials. Configure the two combined limits and three endpoint caps in Render using the [environment template](proxy/.env.example). Keep credentials and local test reports out of Git.
+The gateway uses server-only Sarvam and Upstash credentials. Configure the two combined limits and four endpoint caps in Render using the [environment template](proxy/.env.example). Keep credentials and local test reports out of Git.
 
 ## Daily progress
 
@@ -154,7 +161,30 @@ The gateway uses server-only Sarvam and Upstash credentials. Configure the two c
 
 - **Ankan · Member A** implemented anonymous activation and renewal, secure local history, the Personal Home entry, onboarding, the eight-tool dispatcher and persistent gateway quotas.
 - **Ayush · Member B** connected the conversation UI, financial previews, bounded tool loop, local result cards, history controls, editable voice transcripts and on-demand playback.
-- **Day 3** covers editing and confirming expense drafts, duplicate-safe persistence and a receipt after a successful local write.
+- **Feature finalization** adds local confirmation and receipts, persistent display cards, conversational translation and an expanded language matrix. The Personal ledger keeps its v8 schema. No shared account or cloud synchronization is required.
+
+## Language verification
+
+The [financial regression tests](mobile/test/assistant/assistant_finalization_test.dart), [localized widget tests](mobile/test/assistant/essential_localization_test.dart) and [chat tests](mobile/test/assistant/assistant_roundtrip_test.dart) use synthetic records. **L** means local automated checks, **M** means mocked HTTP, **S** means a prior live synthetic check and **P** means an earlier synthetic voice or translation check. No cell implies physical-device acceptance.
+
+| Language | Typed | STT | Mayura | Budget / category | Savings | Draft / save | Unpaid bills | Speech | Essential UI | Redirect |
+|---|---|---|---|---|---|---|---|---|---|---|
+| English en-IN | S, M | P | M, S target | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Hindi hi-IN | S, M | P | M | S, L / M, L | L | S, L / L | M, L | P, L | L | L |
+| Bengali bn-IN | S, M | P | M, S source | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Tamil ta-IN | S, M | P | M, P target | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Telugu te-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Marathi mr-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Gujarati gu-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Kannada kn-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Malayalam ml-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Punjabi pa-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+| Odia od-IN | S, M | P | M | S, L / M, L | L | L / L | M, L | P, L | L | L |
+
+- All 11 current-month questions returned a budget tool call for the correct month. The Hindi bus purchase returned one transport item for 4,700 paise dated that day. These checks stop at routing. All confirmation and ledger tests are local.
+- Mayura translated a mixed Bengali and English question to English with a spending-related term. The prior English-to-Tamil check established target script. M includes mocked route coverage for each locale and separate Flutter tests for a Bengali hint, Tamil explanation, invalid figures and fallback. Translation quality needs native review.
+- Previous Bulbul WAV clips were transcribed by Saaras in the expected locale with the amount 15. The new local checks cover speech text, localized budget cards and draft controls. Microphone accuracy, accent, pronunciation, real speaker output and Android font rendering remain unverified.
+- In each locale the automated checks cover current- and previous-month savings follow-ups, one unrelated question, an editable Personal entry form, field validation, category mapping, the date picker, budget entry and financial cards. The 360 × 780 tests check draft confirmation under a light host theme and Carbon & Ice. Additional 320-pixel widget tests cover Settings, search, filters, loans and Analytics. Native review, TalkBack and device font checks remain open.
 
 ## Day 1 provider checks
 

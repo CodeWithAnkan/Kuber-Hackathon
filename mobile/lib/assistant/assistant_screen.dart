@@ -1,3 +1,6 @@
+import 'assistant_strings.dart';
+import 'assistant_response.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -146,7 +149,7 @@ class _AssistantScreenState extends State<AssistantScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel'),
+              child: Text(c.language.tr('cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
@@ -158,9 +161,21 @@ class _AssistantScreenState extends State<AssistantScreen>
 
   Future<void> _clear({bool disable = false}) async {
     if (!await _confirm(
-          disable ? 'Disable Kuber AI?' : 'Clear conversation history?',
-          disable ? 'Remove this device’s AI history and revoke its session?' : 'Delete all saved questions and replies on this device? Your Personal ledger stays unchanged.',
-          disable ? 'Disable' : 'Clear history',
+          c.language != AssistantLanguage.english
+              ? c.language.tr(disable ? 'disable' : 'clearHistory')
+              : disable
+              ? 'Disable Kuber AI?'
+              : 'Clear conversation history?',
+          c.language != AssistantLanguage.english
+              ? c.language.tr('clearDetail')
+              : disable
+              ? 'Remove this device’s AI history and revoke its session?'
+              : 'Delete all saved questions and replies on this device? Your Personal ledger stays unchanged.',
+          c.language != AssistantLanguage.english
+              ? c.language.tr(disable ? 'disable' : 'clearHistory')
+              : disable
+              ? 'Disable'
+              : 'Clear history',
         ) ||
         !mounted)
       return;
@@ -176,9 +191,11 @@ class _AssistantScreenState extends State<AssistantScreen>
   Future<void> _record() async {
     focus.unfocus();
     if (!await _confirm(
-          'Use voice input?',
-          'Stop or reach 25 seconds to send this clip to Sarvam Saaras for transcription. Cancel to discard it. Avoid names, account numbers and contact details. A new transcript replaces the current draft. You review it before sending to chat.',
-          'Record',
+          c.language == AssistantLanguage.english
+              ? 'Use voice input?'
+              : c.language.tr('record') + '?',
+          c.language != AssistantLanguage.english ? c.language.tr('mic') : 'Stop or reach 25 seconds to send this clip to Sarvam Saaras for transcription. Cancel to discard it. Avoid names, account numbers and contact details. A new transcript replaces the current draft. You review it before sending to chat.',
+          c.language.tr('record'),
         ) ||
         !mounted ||
         !_ready)
@@ -186,7 +203,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     await voice.record();
   }
 
-  Future<void> _listen(String text) async {
+  Future<void> _listen(String text, AssistantLanguage lang) async {
     focus.unfocus();
     final buffer = StringBuffer();
     for (final character in text.characters) {
@@ -195,14 +212,16 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
     final clip = buffer.toString();
     if (!await _confirm(
-          'Listen in ${c.language.label}?',
-          'Bulbul v4 Flash uses this ${clip == text ? 'reply' : 'excerpt'} for speech. It may include financial details.\n\n$clip',
-          'Play',
+          '${lang.tr('listen')} · ${lang.label}?',
+          lang != AssistantLanguage.english
+              ? lang.tr('speak') + '\n\n' + clip
+              : 'Bulbul v4 Flash uses this ${clip == text ? 'reply' : 'excerpt'} for speech. It may include financial details.\n\n$clip',
+          lang != AssistantLanguage.english ? lang.tr('listen') : 'Play',
         ) ||
         !mounted ||
         !_ready)
       return;
-    await voice.listen(clip);
+    await voice.listen(clip, code: lang.code);
   }
 
   void _select(String prompt) {
@@ -220,12 +239,13 @@ class _AssistantScreenState extends State<AssistantScreen>
       reviewed = safe;
       retry = false;
     });
+    if (!safe.contains('[private]')) unawaited(_send(original: draft.text));
   }
 
-  Future<void> _send() async {
+  Future<void> _send({String? original}) async {
     final text = reviewed;
     if (text == null || !_ready) return;
-    final sent = await c.send(text);
+    final sent = await c.send(original ?? text);
     if (!mounted || reviewed != text) return;
     setState(() {
       if (sent) {
@@ -269,9 +289,13 @@ class _AssistantScreenState extends State<AssistantScreen>
     final intercept =
         voice.busy || _sending || settings || transcript || reviewed != null;
     final title = settings
-        ? 'AI settings'
+        ? c.language == AssistantLanguage.english
+              ? 'AI settings'
+              : c.language.tr('settings')
         : transcript && reviewed == null && !voice.busy
-        ? 'Review transcript'
+        ? c.language == AssistantLanguage.english
+              ? 'Review transcript'
+              : c.language.tr('edit')
         : 'Kuber AI';
     return PopScope<void>(
       canPop: !changing && !intercept,
@@ -282,7 +306,7 @@ class _AssistantScreenState extends State<AssistantScreen>
         appBar: AppBar(
           leading: IconButton(
             onPressed: changing ? null : _back,
-            tooltip: 'Back',
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
             icon: const Icon(Icons.arrow_back),
           ),
           titleSpacing: 0,
@@ -299,7 +323,9 @@ class _AssistantScreenState extends State<AssistantScreen>
                   !settings &&
                   MediaQuery.textScalerOf(context).scale(12) < 17)
                 Text(
-                  'Personal · ${c.language.label}',
+                  c.language.index == 0
+                      ? 'Personal · ${c.language.label}'
+                      : c.language.label,
                   style: caption,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -310,12 +336,16 @@ class _AssistantScreenState extends State<AssistantScreen>
             if (_ready && !intercept) ...[
               if (c.exchanges.isNotEmpty)
                 IconButton(
-                  tooltip: 'Clear history',
+                  tooltip: c.language == AssistantLanguage.english
+                      ? 'Clear history'
+                      : c.language.tr('clearHistory'),
                   onPressed: () => _clear(),
                   icon: const Icon(Icons.delete_outline),
                 ),
               IconButton(
-                tooltip: 'AI settings',
+                tooltip: c.language == AssistantLanguage.english
+                    ? 'AI settings'
+                    : c.language.tr('settings'),
                 onPressed: () {
                   focus.unfocus();
                   setState(() => settings = true);
@@ -325,7 +355,9 @@ class _AssistantScreenState extends State<AssistantScreen>
             ],
             if (_sending)
               IconButton(
-                tooltip: 'Cancel request',
+                tooltip: c.language == AssistantLanguage.english
+                    ? 'Cancel request'
+                    : c.language.tr('cancel'),
                 onPressed: c.cancel,
                 icon: const Icon(Icons.stop_circle_outlined),
               ),
@@ -363,7 +395,10 @@ class _AssistantScreenState extends State<AssistantScreen>
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                message,
+                c.language == AssistantLanguage.english ||
+                        scriptOf(message) != null
+                    ? message
+                    : c.language.tr('error'),
                 style: const TextStyle(color: ice, height: 1.4),
               ),
             ),
@@ -381,7 +416,11 @@ class _AssistantScreenState extends State<AssistantScreen>
         if (c.notice != null) _notice(c.notice!),
         OutlinedButton(
           onPressed: c.load,
-          child: const Text('Retry secure storage'),
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Retry secure storage'
+                : c.language.tr('retry'),
+          ),
         ),
       ]);
     if (voice.busy) return VoicePanel(voice);
@@ -394,28 +433,43 @@ class _AssistantScreenState extends State<AssistantScreen>
           disable: () => _clear(disable: true),
         ),
         const SizedBox(height: 18),
-        FilledButton(onPressed: _back, child: const Text('Open chat')),
+        FilledButton(
+          onPressed: _back,
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Open chat'
+                : c.language.tr('ask'),
+          ),
+        ),
       ]);
     if (c.consent case final snapshot?) return _permission(snapshot);
     if (_sending)
       return _page([
         UserBubble(c.pendingQuestion!),
-        const Glass(
+        Glass(
           child: Column(
             children: [
-              LinearProgressIndicator(semanticsLabel: 'Waiting for Kuber AI'),
+              LinearProgressIndicator(
+                semanticsLabel: c.language.index == 0
+                    ? 'Waiting for Kuber AI'
+                    : c.language.tr('wait'),
+              ),
               SizedBox(height: 14),
-              Text('Preparing your reply…', style: caption),
+              Text(c.language.tr('wait'), style: caption),
             ],
           ),
         ),
-        TextButton(onPressed: c.cancel, child: const Text('Cancel request')),
+        TextButton(onPressed: c.cancel, child: Text(c.language.tr('cancel'))),
       ]);
     if (reviewed case final message?)
       return _page([
         if (c.notice != null) _notice(c.notice!),
         Text(
-          transcript ? 'Review transcript' : 'Review message',
+          c.language != AssistantLanguage.english
+              ? c.language.tr('review')
+              : transcript
+              ? 'Review transcript'
+              : 'Review message',
           style: heading,
         ),
         const SizedBox(height: 12),
@@ -426,8 +480,8 @@ class _AssistantScreenState extends State<AssistantScreen>
           ),
         ),
         const SizedBox(height: 14),
-        const Text(
-          'Only this text goes to Sarvam AI. Check for names, phone numbers and account details. Masking can miss them.',
+        Text(
+          c.language != AssistantLanguage.english ? c.language.tr('footer') : 'Only this text goes to Sarvam AI. Check for names, phone numbers and account details. Masking can miss them.',
           style: caption,
         ),
         const SizedBox(height: 20),
@@ -435,7 +489,9 @@ class _AssistantScreenState extends State<AssistantScreen>
           onPressed: c.coolingDown ? null : _send,
           icon: const Icon(Icons.arrow_upward),
           label: Text(
-            retry
+            c.language != AssistantLanguage.english
+                ? (retry ? c.language.tr('retry') : c.language.tr('send'))
+                : retry
                 ? 'Retry'
                 : transcript
                 ? 'Confirm & send'
@@ -447,30 +503,35 @@ class _AssistantScreenState extends State<AssistantScreen>
             setState(() => reviewed = null);
             focus.requestFocus();
           },
-          child: const Text('Edit message'),
+          child: Text(
+            c.language == AssistantLanguage.english
+                ? 'Edit message'
+                : c.language.tr('edit'),
+          ),
         ),
       ]);
     if (transcript)
       return _page([
         if ((voice.error ?? c.notice) case final String error) _notice(error),
-        const Text(
-          'Saaras v4 · Check names and amounts before sending.',
-          style: caption,
-        ),
+        Text(c.language.tr('review'), style: caption),
         const SizedBox(height: 14),
         _field(expanded: true),
         Text(
-          '${elapsed(voice.seconds)} · ${detected ?? 'Language not detected'}',
+          '${elapsed(voice.seconds)} · ${detected ?? (c.language.index == 0 ? 'Language not detected' : '—')}',
           style: caption,
         ),
         const SizedBox(height: 14),
-        FilledButton(onPressed: _review, child: const Text('Review message')),
+        FilledButton(onPressed: _review, child: Text(c.language.tr('send'))),
         OutlinedButton.icon(
           onPressed: c.coolingDown ? null : _record,
           icon: const Icon(Icons.mic),
-          label: const Text('Record again'),
+          label: Text(
+            c.language == AssistantLanguage.english
+                ? 'Record again'
+                : c.language.tr('record'),
+          ),
         ),
-        TextButton(onPressed: _back, child: const Text('Cancel')),
+        TextButton(onPressed: _back, child: Text(c.language.tr('cancel'))),
       ]);
     return LayoutBuilder(
       builder: (context, box) => Column(
@@ -497,7 +558,12 @@ class _AssistantScreenState extends State<AssistantScreen>
   }
 
   Widget _conversation() {
-    if (c.exchanges.isEmpty) return _page([AssistantWelcome(c, _select)]);
+    if (c.exchanges.isEmpty)
+      return _page([
+        AssistantWelcome(c, _select),
+        const SizedBox(height: 12),
+        Text(c.language.tr('footer'), style: caption),
+      ]);
     return ListView.builder(
       controller: scroll,
       reverse: true,
@@ -505,11 +571,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       itemCount: c.exchanges.length + 1,
       itemBuilder: (context, index) {
-        if (index == 0)
-          return const Text(
-            'Each question starts fresh. Check AI suggestions before acting.',
-            style: caption,
-          );
+        if (index == 0) return Text(c.language.tr('footer'), style: caption);
         final row = c.exchanges[c.exchanges.length - index];
         return Column(
           key: ValueKey(row.turnId),
@@ -517,15 +579,20 @@ class _AssistantScreenState extends State<AssistantScreen>
             UserBubble(row.question),
             ReplyCard(
               row.answer,
-              listen: c.coolingDown ? null : () => _listen(row.answer),
-              reuse: () => _select(row.question),
+              listenLabel: row.content.language.tr('listen'),
+              listen: c.coolingDown
+                  ? null
+                  : () => _listen(
+                      row.content.speech(row.answer),
+                      row.content.language,
+                    ),
+              reuse: row.content.draft == null
+                  ? () => _select(row.question)
+                  : null,
               cards: [
-                for (final summary
-                    in c.summaries[row.turnId] ?? const <ConsentSnapshot>[])
-                  FinancialCard(summary),
-                for (final batch
-                    in c.drafts[row.turnId] ?? const <DraftBatch>[])
-                  DraftCard(batch),
+                for (final report in row.content.reports)
+                  FinancialCard(report, row.content.language),
+                if (row.content.draft != null) DraftCard(row, c),
               ],
             ),
           ],
@@ -549,18 +616,9 @@ class _AssistantScreenState extends State<AssistantScreen>
             children: [
               const Icon(Icons.verified_user_outlined, size: 34),
               const SizedBox(height: 12),
-              const Text(
-                'You’re in control',
-                style: heading,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Share this Personal summary with Sarvam AI for this question? It may be included again during this reply. Individual records stay on your device.',
-                style: caption,
-              ),
+              Text(c.activeLanguage.tr('share'), style: heading),
               const SizedBox(height: 16),
-              FinancialCard(snapshot, preview: true),
+              FinancialCard(Report.from(snapshot), c.activeLanguage),
               const SizedBox(height: 20),
               FilledButton(
                 style: FilledButton.styleFrom(
@@ -568,13 +626,13 @@ class _AssistantScreenState extends State<AssistantScreen>
                   shape: const StadiumBorder(),
                 ),
                 onPressed: () => c.decide(snapshot, true),
-                child: const Text('Allow once'),
+                child: Text(c.activeLanguage.tr('allow')),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
                 onPressed: () => c.decide(snapshot, false),
-                child: const Text('Don’t allow'),
+                child: Text(c.activeLanguage.tr('deny')),
               ),
             ],
           ),
@@ -597,7 +655,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     maxLines: expanded ? 9 : lines,
     maxLength: 2000,
     decoration: InputDecoration(
-      hintText: 'Ask Kuber AI',
+      hintText: c.language.tr('ask'),
       counterText: expanded ? null : '',
       filled: expanded,
       border: expanded ? null : InputBorder.none,
@@ -614,14 +672,16 @@ class _AssistantScreenState extends State<AssistantScreen>
       children: [
         Expanded(child: _field(lines: height < 280 ? 2 : 5)),
         IconButton(
-          tooltip: 'Voice input',
+          tooltip: c.language == AssistantLanguage.english
+              ? 'Voice input'
+              : c.language.tr('record'),
           onPressed: c.coolingDown ? null : _record,
           icon: const Icon(Icons.mic_none),
         ),
         ValueListenableBuilder(
           valueListenable: draft,
           builder: (context, value, _) => IconButton.filled(
-            tooltip: 'Review message',
+            tooltip: c.language.tr('send'),
             onPressed: previewText(value.text).trim().isEmpty ? null : _review,
             icon: const Icon(Icons.arrow_upward),
           ),

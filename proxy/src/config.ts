@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const models = {
+  translate: "mayura:v1",
   chat: "sarvam-105b",
   transcribe: "saaras:v4",
   speak: "bulbul:v4-flash",
@@ -24,6 +25,7 @@ const configuration = z.object({
     .regex(/^[!-~]+$/)
     .optional(),
   PORT: count.pipe(z.int().min(1).max(65535)).default(8080),
+  DAILY_TRANSLATE_LIMIT: count.default(100),
   DAILY_CHAT_LIMIT: count,
   DAILY_STT_LIMIT: count,
   DAILY_TTS_LIMIT: count,
@@ -48,6 +50,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     globalLimit: data.DAILY_GLOBAL_LIMIT,
     quota: url && token ? { url: new URL(url).origin, token } : undefined,
     daily: {
+      translate: data.DAILY_TRANSLATE_LIMIT,
       chat: data.DAILY_CHAT_LIMIT,
       transcribe: data.DAILY_STT_LIMIT,
       speak: data.DAILY_TTS_LIMIT,

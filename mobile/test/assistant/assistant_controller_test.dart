@@ -18,6 +18,13 @@ class TestStore implements FlutterSecureStorage, AssistantPreferences {
   bool get on => values.containsKey('kuber.ai.session');
   AssistantLanguage selected = AssistantLanguage.english;
   bool automatic = true;
+  bool matchLanguage = true;
+  @override
+  Future<bool> automaticReply() async => matchLanguage;
+  @override
+  Future<void> autoReply(bool enabled) async {
+    matchLanguage = enabled;
+  }
 
   @override
   dynamic noSuchMethod(Invocation i) {
@@ -79,6 +86,7 @@ class TestGateway {
       return http.Response('', 204);
     }
     final body = jsonDecode(utf8.decode(r.bodyBytes));
+    if (r.url.path.endsWith('/translate')) return json({}, 503);
     final message = body['messages'].single;
     expect(message['role'], 'user');
     requests.add(
@@ -350,6 +358,32 @@ void main() {
       expect(controller.question, 'hello');
       expect(controller.active, isTrue);
       expect(store.on, isTrue);
+    },
+  );
+  test(
+    'Alpha 1 asks once for translation consent and preserves legacy chat',
+    () async {
+      await start();
+      final record = jsonDecode(store.values['kuber.ai.session']!);
+      record['consent'] = 3;
+      store.values['kuber.ai.session'] = jsonEncode(record);
+      final key = 'kuber.ai.history.v1.${controller.config.origin.origin}';
+      store.values[key] = jsonEncode([
+        {
+          'id': 'legacy',
+          'q': 'Old question',
+          'a': 'Old answer',
+          'at': '2026-12-01T00:00:00Z',
+        },
+      ]);
+      final next = assistantFor(store, gateway);
+      addTearDown(next.dispose);
+      await next.load();
+      expect(next.stage, AssistantStage.disabled);
+      expect(gateway.redemptions, 1);
+      await next.enable(consentGranted: true);
+      expect(next.exchanges.single.answer, 'Old answer');
+      expect(gateway.requests, isEmpty);
     },
   );
   test('preview masks common identifiers and preserves amounts', () {

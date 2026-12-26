@@ -14,6 +14,7 @@ abstract interface class AssistantTransport {
   Future<void> revokeSession();
   Future<Transcript> transcribe(VoiceClip clip, String language);
   Future<AssistantReply> chat(ChatTurn request);
+  Future<String> translate(String text, String source, String target);
   Future<SpeechAudio> speak(String text, String language);
   void cancel();
 }
@@ -61,6 +62,9 @@ final class RenewingTransport implements AssistantTransport {
   @override
   Future<Transcript> transcribe(VoiceClip clip, String language) =>
       _protected(() => inner.transcribe(clip, language));
+  @override
+  Future<String> translate(String text, String source, String target) =>
+      _protected(() => inner.translate(text, source, target));
   @override
   Future<SpeechAudio> speak(String text, String language) =>
       _protected(() => inner.speak(text, language));
@@ -184,6 +188,22 @@ final class HttpAssistantTransport implements AssistantTransport {
   }
 
   @override
+  Future<String> translate(String text, String source, String target) async {
+    if (source != 'auto') _checkLanguage(source);
+    _checkLanguage(target);
+    if (text.trim().isEmpty || text.length > 1000 || source == target)
+      throw _invalid;
+    final data = await _request(
+      'translate',
+      body: {'text': text, 'source': source, 'target': target},
+    );
+    _required(data['requestId']);
+    final result = _required(data['text']);
+    if (result.length > 1000 || data['target'] != target) throw _invalid;
+    return result;
+  }
+
+  @override
   Future<SpeechAudio> speak(String text, String language) async {
     _checkLanguage(language);
     if (text.trim().isEmpty || text.length > 1000) throw _invalid;
@@ -237,12 +257,21 @@ final class HttpAssistantTransport implements AssistantTransport {
     final client = createClient();
     _active.add(stop);
     try {
-      final result = await Future.any([
-        _send(client, request, route),
-        stop.future.then<Map<String, dynamic>>((_) {
-          throw const AssistantFailure(FailureCode.cancelled);
-        }),
-      ]).timeout(Duration(seconds: route == 'chat' ? 30 : 20));
+      final result =
+          await Future.any([
+            _send(client, request, route),
+            stop.future.then<Map<String, dynamic>>((_) {
+              throw const AssistantFailure(FailureCode.cancelled);
+            }),
+          ]).timeout(
+            Duration(
+              seconds: route == 'chat'
+                  ? 30
+                  : route == 'translate'
+                  ? 9
+                  : 20,
+            ),
+          );
       return result;
     } on TimeoutException {
       if (!stop.isCompleted) stop.complete();

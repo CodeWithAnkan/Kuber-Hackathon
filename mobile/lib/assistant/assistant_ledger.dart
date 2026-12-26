@@ -26,6 +26,20 @@ final class PersonalAssistantTools implements AssistantReadTools {
        _start = now();
 
   final Ledger _ledger;
+  // Never included in a ConsentSnapshot or a ChatTurn.
+  final localDetails = <String, Map<String, dynamic>>{};
+  Future<LocalProjection?> savings(int target, {int? offset}) async {
+    final result = await suggestSavings(
+      _ledger,
+      _start,
+      target,
+      _excluded,
+      offset: offset,
+    );
+    _checkActive();
+    return result;
+  }
+
   final DateTime Function() now;
   final DateTime _start;
   final Set<String> _excluded;
@@ -120,6 +134,7 @@ final class PersonalAssistantTools implements AssistantReadTools {
           eligiblePaise: baseline.eligible,
           cuts: args.cuts,
         );
+        localDetails[call.id] = {'partial': args.month == monthKey(_start)};
         return ready(
           ConsentSnapshot.savings(call, turn, _start, _month(args.month), plan),
           plan: plan,
@@ -130,7 +145,20 @@ final class PersonalAssistantTools implements AssistantReadTools {
             final today = day(_start),
                 end = day(DateTime(_start.year, _start.month, _start.day + 7));
             int total = 0, count = 0, overdue = 0, upcoming = 0, undated = 0;
-            for (final bill in await _ledger.bills()) {
+            final bills = await _ledger.bills();
+            localDetails[call.id] = {
+              'bills': [
+                for (final b in bills)
+                  if (b.paidOn == null)
+                    {
+                      'label': b.vendor,
+                      'due': b.due,
+                      'amount': b.paise,
+                      'recurring': b.scheduleId != null,
+                    },
+              ],
+            };
+            for (final bill in bills) {
               if (bill.paidOn != null) continue;
               count++;
               total += bill.paise;
@@ -157,7 +185,19 @@ final class PersonalAssistantTools implements AssistantReadTools {
             );
           case ToolName.recurring:
             int monthly = 0, annual = 0, monthlyCount = 0, annualCount = 0;
-            for (final schedule in await _ledger.schedules()) {
+            final schedules = await _ledger.schedules();
+            localDetails[call.id] = {
+              'schedules': [
+                for (final b in schedules)
+                  {
+                    'label': b.vendor,
+                    'due': day(b.next),
+                    'amount': b.paise,
+                    'months': b.months,
+                  },
+              ],
+            };
+            for (final schedule in schedules) {
               if (schedule.months == 1) {
                 monthlyCount++;
                 monthly += schedule.paise;
@@ -185,7 +225,23 @@ final class PersonalAssistantTools implements AssistantReadTools {
           case ToolName.categories:
           case ToolName.budget:
             final month = _month(args.month!);
-            final overview = await _ledger.overview(month);
+            final all = await _ledger.overview(month);
+            final overview =
+                args.tool == ToolName.categories &&
+                    args.month == monthKey(_start)
+                ? LedgerMonth(
+                    all.bills,
+                    all.expenses
+                        .where(
+                          (entry) => entry.date.compareTo(day(_start)) <= 0,
+                        )
+                        .toList(),
+                    all.budget,
+                    all.budgetRevision,
+                    all.limits,
+                    all.activeSchedules,
+                  )
+                : all;
             final summary = monthSummary(month, overview);
             if (args.tool == ToolName.month) {
               return ready(
@@ -200,6 +256,21 @@ final class PersonalAssistantTools implements AssistantReadTools {
               );
             }
             final budget = args.tool == ToolName.budget;
+            localDetails[call.id] = {
+              'categories': [
+                for (final r in categoryRows(overview, budget))
+                  {
+                    'category': r.category,
+                    'spentPaise': r.spentPaise,
+                    if (budget) ...{
+                      'limitPaise': r.limitPaise,
+                      'remainingPaise': r.limitPaise == null
+                          ? null
+                          : r.limitPaise! - r.spentPaise,
+                    },
+                  },
+              ],
+            };
             final snapshot = ConsentSnapshot.categories(
               call,
               turn,
@@ -209,17 +280,7 @@ final class PersonalAssistantTools implements AssistantReadTools {
               budget: budget,
             );
             if (!budget && !_discarded) {
-              final eligible = <String, int>{};
-              for (final entry in overview.expenses) {
-                if (entry.managedByLoan ||
-                    entry.billId != null ||
-                    _excluded.contains(entry.category) ||
-                    !discretionaryCategories.contains(entry.category))
-                  continue;
-                eligible[entry.category] =
-                    (eligible[entry.category] ?? 0) + entry.paise;
-              }
-
+              final eligible = eligibleSpending(overview.expenses, _excluded);
               _categories[args.month!] = (
                 snapshot: snapshot,
                 spent: overview.spent,
@@ -236,13 +297,30 @@ final class PersonalAssistantTools implements AssistantReadTools {
 
   DateTime _month(String key) => DateTime.parse('${key}-01');
 
+  static List<CategoryTotal> categoryRows(LedgerMonth overview, bool budget) {
+    final totals = <String, int>{};
+    for (final e in overview.expenses) {
+      final key = e.category.trim().toLowerCase();
+      totals[key] = (totals[key] ?? 0) + e.paise;
+    }
+    return [
+      for (final key in {...totals.keys, if (budget) ...overview.limits.keys})
+        (
+          category: key,
+          spentPaise: totals[key] ?? 0,
+          limitPaise: overview.limits[key]?.paise,
+        ),
+    ]..sort((a, b) => b.spentPaise.compareTo(a.spentPaise));
+  }
+
   List<CategoryTotal> _rows(LedgerMonth overview, bool budget) {
     final totals = <String, int>{};
     bool custom = false;
     for (final entry in overview.expenses) {
-      final known = assistantCategories.contains(entry.category);
+      final key = entry.category.trim().toLowerCase();
+      final known = assistantCategories.contains(key);
       if (!known) custom = true;
-      final category = known ? entry.category : 'other';
+      final category = known ? key : 'other';
       totals[category] = (totals[category] ?? 0) + entry.paise;
     }
     return [

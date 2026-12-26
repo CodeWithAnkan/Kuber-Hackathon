@@ -9,7 +9,19 @@ import {
   type ToolName,
 } from "./tools.js";
 
-export const language = z.enum(["en-IN", "hi-IN", "bn-IN"]);
+export const language = z.enum([
+  "en-IN",
+  "hi-IN",
+  "bn-IN",
+  "ta-IN",
+  "te-IN",
+  "mr-IN",
+  "gu-IN",
+  "kn-IN",
+  "ml-IN",
+  "pa-IN",
+  "od-IN",
+]);
 export type Language = z.infer<typeof language>;
 export const speechRequest = z.strictObject({
   text: z.string().trim().min(1).max(1000),
@@ -150,12 +162,18 @@ function checkSavings(
   args: ReturnType<typeof validateArgs>,
   today: string,
 ) {
+  const start = new Date(plan.period.start);
+  const end = new Date(plan.period.asOf);
+  if (plan.period.start.slice(0, 7) === plan.period.asOf.slice(0, 7))
+    end.setUTCDate(end.getUTCDate() + 1);
+  else
+    end.setTime(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
   if (
     !("targetPaise" in args) ||
     args.targetPaise !== plan.targetPaise ||
     plan.period.start !== args.month + "-01" ||
-    plan.period.endExclusive !== today.slice(0, 7) + "-01" ||
-    plan.period.asOf < plan.period.endExclusive ||
+    plan.period.endExclusive !== end.toISOString().slice(0, 10) ||
+    plan.period.asOf < plan.period.start ||
     plan.period.asOf > today ||
     new Set(plan.cuts.map((c) => c.category)).size !== plan.cuts.length
   )

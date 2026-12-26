@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
@@ -108,7 +111,7 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
           child: Row(
             children: [
               IconButton(
-                tooltip: 'Previous month',
+                tooltip: context.label('Previous month'),
                 onPressed: () => moveMonth(-1),
                 icon: const Icon(Icons.chevron_left),
               ).withPress(),
@@ -132,12 +135,12 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                   child: TweenAnimationBuilder<int>(
                     tween: IntTween(begin: summary.spent, end: summary.spent),
                     duration: duration,
-                    builder: (_, amount, _) => BadgeText(money(amount)),
+                    builder: (_, amount, _) => BadgeText(context.cash(amount)),
                   ),
                 ),
               ),
               IconButton(
-                tooltip: 'Next month',
+                tooltip: context.label('Next month'),
                 onPressed: () => moveMonth(1),
                 icon: const Icon(Icons.chevron_right),
               ).withPress(),
@@ -151,15 +154,10 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
             children: [
               Row(
                 children: [
-                  for (final d in [
-                    'Sun',
-                    'Mon',
-                    'Tue',
-                    'Wed',
-                    'Thu',
-                    'Fri',
-                    'Sat',
-                  ])
+                  for (final d
+                      in context.personal.index == 0
+                          ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+                          : MaterialLocalizations.of(context).narrowWeekdays)
                     Expanded(
                       child: Center(child: Text(d, style: caption)),
                     ),
@@ -253,7 +251,9 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                                                     MainAxisAlignment.center,
                                                 children: [
                                                   Text(
-                                                    '${i + 1}',
+                                                    context.personal.digits(
+                                                      '${i + 1}',
+                                                    ),
                                                     style: const TextStyle(
                                                       color: ice,
                                                       fontSize: 15,
@@ -316,7 +316,16 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                       children: [
                         dot(color),
                         const SizedBox(width: 6),
-                        Text(label, style: caption),
+                        Text(
+                          context.personal.index == 0
+                              ? label
+                              : const {
+                                  'Low': '▂',
+                                  'Moderate': '▅',
+                                  'High Spend': '█',
+                                }[label]!,
+                          style: caption,
+                        ),
                       ],
                     ),
                 ],
@@ -328,7 +337,7 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
         if (widget.retry != null)
           TextButton(
             onPressed: widget.retry,
-            child: const Text('Retry loading month'),
+            child: Text(context.label('Retry loading month')),
           ).withPress(),
         IgnorePointer(
           ignoring: waiting,
@@ -352,7 +361,11 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                                 duration: duration,
                                 tween: IntTween(begin: dayTotal, end: dayTotal),
                                 builder: (_, amount, _) => Text(
-                                  '${money(amount)} total',
+                                  context.personal.index == 0
+                                      ? '${money(amount)} total'
+                                      : context.cash(amount) +
+                                            ' ' +
+                                            context.personal.tr('total'),
                                   style: heading.copyWith(
                                     fontSize: 22,
                                     height: 1.2,
@@ -370,12 +383,18 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                                 spacing: 5,
                                 children: [
                                   Text(
-                                    shortDate(selected),
+                                    context.personal.date(day(selected)),
                                     style: const TextStyle(color: ice),
                                   ),
                                   const Text('·'),
                                   Text(
-                                    '${entries.length} ${entries.length == 1 ? 'transaction' : 'transactions'} logged',
+                                    context.personal.index == 0
+                                        ? '${entries.length} ${entries.length == 1 ? 'transaction' : 'transactions'} logged'
+                                        : context.personal.tr('entries') +
+                                              ' ' +
+                                              context.personal.digits(
+                                                '${entries.length}',
+                                              ),
                                   ),
                                 ],
                               ),
@@ -398,7 +417,11 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          child: const Text('+  Log'),
+                          child: Text(
+                            context.personal.index == 0
+                                ? '+  Log'
+                                : '+ ${context.personal.tr("add")}',
+                          ),
                         ).withPress(),
                       ],
                     ],
@@ -428,10 +451,12 @@ class _ExpenseCalendarState extends State<ExpenseCalendar> {
                             ),
                           ),
                           if (entries.isEmpty && due.isEmpty)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.only(top: 20),
                               child: Text(
-                                'No expenses or bills due on this day.',
+                                context.label(
+                                  'No expenses or bills due on this day.',
+                                ),
                                 style: caption,
                               ),
                             ),
@@ -545,7 +570,7 @@ class _DayTransaction extends StatelessWidget {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              '-${money(entry.paise)}',
+                              '-${context.cash(entry.paise)}',
                               style: heading.copyWith(fontSize: 15),
                             ),
                           ),
@@ -553,7 +578,7 @@ class _DayTransaction extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(expenseCaption(entry), style: caption),
+                    Text(expenseCaption(context, entry), style: caption),
                   ],
                 ),
               ),
@@ -575,7 +600,7 @@ Future<LimitInput?> askLimit(
   var name = category ?? '';
   final existing = data.limits[category];
   var value = existing == null ? '' : money(existing.paise).substring(1);
-  int? amount() => parsePaise(value, allowZero: true);
+  int? amount() => parsePaise(asciiDigits(value), allowZero: true);
   var resets = 0;
   return showDialog<LimitInput>(
     context: context,
@@ -587,17 +612,17 @@ Future<LimitInput?> askLimit(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextFormField(
-              initialValue: name,
+              initialValue: context.tag(name),
               enabled: category == null,
-              decoration: const InputDecoration(labelText: 'Category'),
-              onChanged: (s) => name = s.trim().toLowerCase(),
+              decoration: InputDecoration(labelText: context.label('Category')),
+              onChanged: (s) => name = context.personal.categoryId(s),
               validator: (_) => name.isEmpty || name.contains(',')
-                  ? 'Enter one category'
+                  ? context.label('Enter one category')
                   : null,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Expenses count toward their first tag.',
+            Text(
+              context.label('Expenses count toward their first tag.'),
               style: caption,
             ),
             const SizedBox(height: 16),
@@ -611,9 +636,12 @@ Future<LimitInput?> askLimit(
                     helperText: 'Save ₹0 to clear this month’s limit.',
                     onChanged: (s) => value = s,
                     validator: (_) {
-                      if (amount() == null) return 'Enter a valid amount';
+                      if (amount() == null)
+                        return context.label('Enter a valid amount');
                       if (amount() == 0 && !data.limits.containsKey(name)) {
-                        return 'No limit to clear for this category';
+                        return context.label(
+                          'No limit to clear for this category',
+                        );
                       }
                       return null;
                     },
@@ -627,7 +655,7 @@ Future<LimitInput?> askLimit(
                           resets++;
                         }),
                         icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                        label: const Text('Reset to ₹0'),
+                        label: Text(context.label('Reset to ₹0')),
                       ).withPress(),
                     ),
                 ],
@@ -708,13 +736,18 @@ class _BudgetsState extends State<Budgets> {
             children: [
               Row(
                 children: [
-                  const Expanded(
-                    child: Text('Monthly Overview', style: caption),
+                  Expanded(
+                    child: Text(
+                      context.label('Monthly Overview'),
+                      style: caption,
+                    ),
                   ),
                   BadgeText(
                     max == null
-                        ? 'Set budget'
-                        : '${(ratio * 100).round()}% used',
+                        ? context.label('Set budget')
+                        : context.personal.index == 0
+                        ? '${(ratio * 100).round()}% used'
+                        : context.personal.digits('${(ratio * 100).round()}%'),
                   ),
                 ],
               ),
@@ -726,12 +759,14 @@ class _BudgetsState extends State<Budgets> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text(
-                      money(summary.spent),
+                      context.cash(summary.spent),
                       style: heading.copyWith(fontSize: 34),
                     ),
                     if (max != null)
                       Text(
-                        '    of ${money(max)}',
+                        context.personal.index == 0
+                            ? '    of ${money(max)}'
+                            : ' / ${context.personal.amount(max)}',
                         style: caption.copyWith(fontSize: 16),
                       ),
                   ],
@@ -747,10 +782,21 @@ class _BudgetsState extends State<Budgets> {
                   spacing: 12,
                   runSpacing: 6,
                   children: [
-                    Text('$remaining days left in cycle', style: caption),
+                    Text(
+                      context.personal.index == 0
+                          ? '$remaining ${remaining == 1 ? "day" : "days"} left in cycle'
+                          : '${context.personal.tr("days")} · ${context.personal.digits('$remaining')}',
+                      style: caption,
+                    ),
                     if (max != null)
                       Text(
-                        '${money((max - summary.spent).abs())} ${ratio > 1 ? "over budget" : "remaining"}',
+                        context.personal.index != 0
+                            ? context.personal.tr(ratio > 1 ? 'over' : 'left') +
+                                  ' ' +
+                                  context.personal.amount(
+                                    (max - summary.spent).abs(),
+                                  )
+                            : '${money((max - summary.spent).abs())} ${ratio > 1 ? "over budget" : "remaining"}',
                         style: heading.copyWith(fontSize: 14),
                       ),
                   ],
@@ -763,10 +809,17 @@ class _BudgetsState extends State<Budgets> {
         Row(
           children: [
             Expanded(
-              child: Text('Categories', style: heading.copyWith(fontSize: 23)),
+              child: Text(
+                context.label('Categories'),
+                style: heading.copyWith(fontSize: 23),
+              ),
             ),
             Text(
-              '${summary.limits.length} active limit${summary.limits.length == 1 ? "" : "s"}',
+              context.personal.index == 0
+                  ? '${summary.limits.length} active limit${summary.limits.length == 1 ? "" : "s"}'
+                  : context.personal.tr('limit') +
+                        ' · ' +
+                        context.personal.digits('${summary.limits.length}'),
               style: caption,
             ),
           ],
@@ -805,7 +858,7 @@ class _BudgetsState extends State<Budgets> {
                       textStyle: Theme.of(context).textTheme.labelLarge!
                           .copyWith(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
-                    child: Text(option.label),
+                    child: Text(context.label(option.label)),
                   ).withPress(),
                 ),
               ),
@@ -813,10 +866,10 @@ class _BudgetsState extends State<Budgets> {
         ),
         const SizedBox(height: 20),
         if (keys.isEmpty && filter != _LimitFilter.all)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
             child: Text(
-              'No categories match this filter.',
+              context.label('No categories match this filter.'),
               style: caption,
               textAlign: TextAlign.center,
             ),
@@ -850,7 +903,7 @@ class _BudgetsState extends State<Budgets> {
                     child: Glass(
                       padding: 0,
                       onTap: () => widget.limit(null),
-                      child: const Column(
+                      child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           CircleAvatar(
@@ -860,7 +913,7 @@ class _BudgetsState extends State<Budgets> {
                           ),
                           SizedBox(height: 10),
                           Text(
-                            'Add Category',
+                            context.label('Add Category'),
                             style: caption,
                             textAlign: TextAlign.center,
                           ),
@@ -876,7 +929,7 @@ class _BudgetsState extends State<Budgets> {
         TextButton.icon(
           onPressed: widget.history,
           icon: const Icon(Icons.history),
-          label: const Text('Payment history'),
+          label: Text(context.label('Payment history')),
         ).withPress(),
       ],
     );
@@ -902,8 +955,10 @@ class _CategoryCard extends StatelessWidget {
     final near = ratio >= .8;
     final accent = near ? ice : silver;
     final status = cap == null
-        ? 'Set limit'
-        : '${money((cap - spent).abs())} ${spent > cap ? "over" : "left"}';
+        ? context.label('Set limit')
+        : context.personal.index == 0
+        ? '${money((cap - spent).abs())} ${spent > cap ? "over" : "left"}'
+        : '${context.cash((cap - spent).abs())} ${context.personal.tr(spent > cap ? "over" : "left")}';
     return Glass(
       padding: 0,
       onTap: onTap,
@@ -947,7 +1002,9 @@ class _CategoryCard extends StatelessWidget {
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Text(
-                                        '${(progress * 100).round()}%',
+                                        context.personal.digits(
+                                          '${(progress * 100).round()}%',
+                                        ),
                                         style: heading.copyWith(
                                           fontSize: 11,
                                           color: accent,
@@ -962,7 +1019,7 @@ class _CategoryCard extends StatelessWidget {
                       ),
                       const Spacer(),
                       Text(
-                        titleCase(name),
+                        context.tag(titleCase(name)),
                         style: heading.copyWith(fontSize: 15),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -975,11 +1032,11 @@ class _CategoryCard extends StatelessWidget {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              money(spent),
+                              context.cash(spent),
                               style: heading.copyWith(fontSize: 21),
                             ),
                             if (cap != null)
-                              Text(' / ${money(cap)}', style: caption),
+                              Text(' / ${context.cash(cap)}', style: caption),
                           ],
                         ),
                       ),

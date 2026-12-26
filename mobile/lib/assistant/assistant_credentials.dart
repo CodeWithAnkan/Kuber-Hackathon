@@ -13,8 +13,8 @@ class AssistantCredentials {
   final FlutterSecureStorage _storage;
   final Uri origin;
   static const _key = 'kuber.ai.session';
-  // Anonymous activation and local history require a fresh disclosure.
-  static const _consentVersion = 3;
+  // Direct submission, translation and structured history require a fresh disclosure.
+  static const _consentVersion = 4;
 
   Future<({bool enabled, AssistantSession? session})> load(DateTime now) async {
     const disabled = (enabled: false, session: null);

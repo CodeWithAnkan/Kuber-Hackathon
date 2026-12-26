@@ -135,17 +135,17 @@ void main() {
         'Budget for name@example.org',
       );
       await tester.pump();
-      await tester.tap(find.byTooltip('Review message'));
+      await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
       expect(gateway.requests, isEmpty);
       expect(find.textContaining('name@example.org'), findsNothing);
       await tap(tester, 'Edit message');
+      gateway.offline = true;
       await tester.enterText(find.byType(TextField), 'চা ২৫.৫০');
       await tester.pump();
-      await tester.tap(find.byTooltip('Review message'));
+      await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
-      gateway.offline = true;
-      await tap(tester, 'Send');
+
       expect(find.text('Retry'), findsOneWidget);
       expect(find.textContaining('connection'), findsOneWidget);
       expect(gateway.requests, hasLength(1));
@@ -197,9 +197,9 @@ void main() {
     await tester.enterText(find.byType(TextField), 'बजट\nবাংলা');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('Review message'));
+    await tester.tap(find.byTooltip('Send'));
     await tester.pumpAndSettle();
-    expect(gateway.requests, isEmpty);
+    expect(gateway.requests, hasLength(1));
     expect(find.text('बजट\nবাংলা'), findsOneWidget);
   });
 }

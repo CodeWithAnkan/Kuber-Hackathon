@@ -1,3 +1,7 @@
+import 'assistant_strings.dart';
+import 'assistant_intent.dart';
+import 'assistant_response.dart';
+
 import 'dart:async';
 import 'dart:math';
 
@@ -42,6 +46,24 @@ class AssistantController extends ChangeNotifier {
   AssistantStage stage = AssistantStage.loading;
   AssistantLanguage language = AssistantLanguage.english;
   bool detect = true;
+  bool autoReply = true;
+  AssistantLanguage get activeLanguage => autoReply && pendingQuestion != null
+      ? detectedLanguage(pendingQuestion!, language)
+      : language;
+  final excluded = <String>{};
+  Future<void> setAutoReply(bool value) => _preference(() async {
+    await _preferences.autoReply(value);
+    autoReply = value;
+  });
+  void exclude(String key, bool value) {
+    if (value) {
+      excluded.add(key);
+    } else {
+      excluded.remove(key);
+    }
+    notifyListeners();
+  }
+
   final Ledger? personalLedger;
   List<LocalExchange> exchanges = const [];
   String? get question => exchanges.lastOrNull?.question;
@@ -73,9 +95,26 @@ class AssistantController extends ChangeNotifier {
   Future<void> _restoreHistory() async {
     try {
       exchanges = await device.history.load();
+      for (final row in exchanges) {
+        final d = row.content.draft;
+        if (d == null) continue;
+        drafts[row.turnId] = [d];
+        if (d.state == DraftState.confirming && personalLedger != null) {
+          final saved = await d.persisted(personalLedger!);
+          await _update(
+            row,
+            d.revise(status: saved ? DraftState.committed : DraftState.editing),
+          );
+        }
+      }
       _show(AssistantStage.ready);
     } catch (_) {
-      _show(AssistantStage.ready, 'Could not load saved conversations.');
+      _show(
+        AssistantStage.ready,
+        language.index == 0
+            ? 'Could not load saved conversations.'
+            : language.tr('historyError'),
+      );
     }
   }
 
@@ -102,6 +141,7 @@ class AssistantController extends ChangeNotifier {
     _show(AssistantStage.loading);
     try {
       language = await _preferences.language();
+      autoReply = await _preferences.automaticReply();
       detect = await _preferences.detect();
       if (_disposed) return;
       final restored = await device.restore();
@@ -113,7 +153,9 @@ class AssistantController extends ChangeNotifier {
     } catch (_) {
       _show(
         AssistantStage.unavailable,
-        'Secure storage is unavailable. Try again to access Kuber AI.',
+        language.index == 0
+            ? 'Secure storage is unavailable. Try again to access Kuber AI.'
+            : language.tr('storage'),
       );
     }
   }
@@ -141,21 +183,30 @@ class AssistantController extends ChangeNotifier {
       _cleanupPending = false;
       _show(
         AssistantStage.disabled,
-        revoked ? null : 'Cleared on this device. Remote revocation failed. Access expires within 15 minutes.',
+        revoked
+            ? null
+            : language.index == 0
+            ? 'Cleared on this device. Remote revocation failed. Access expires within 15 minutes.'
+            : language.tr('revocation'),
       );
     } catch (_) {
       _cleanupPending = true;
       _show(
         AssistantStage.unavailable,
-        'Secure storage cleanup failed. Retry before leaving.',
+        language.index == 0
+            ? 'Secure storage cleanup failed. Retry before leaving.'
+            : language.tr('storage'),
       );
     }
   }
 
   Future<void> setLanguage(AssistantLanguage next) async {
-    if (!enabled || stage == AssistantStage.sending) return;
+    if (stage != AssistantStage.ready && stage != AssistantStage.disabled)
+      return;
     await _preference(() async {
       await _preferences.select(next);
+      await _preferences.autoReply(false);
+      autoReply = false;
       language = next;
     });
   }
@@ -173,7 +224,13 @@ class AssistantController extends ChangeNotifier {
       await save();
       if (!_disposed) notifyListeners();
     } catch (_) {
-      if (!_disposed) _show(stage, 'Could not save this preference.');
+      if (!_disposed)
+        _show(
+          stage,
+          language.index == 0
+              ? 'Could not save this preference.'
+              : language.tr('failed'),
+        );
     }
   }
 
@@ -192,7 +249,10 @@ class AssistantController extends ChangeNotifier {
   void cancel() {
     if (stage != AssistantStage.sending) return;
     _interrupt();
-    _show(AssistantStage.ready, 'Request cancelled.');
+    _show(
+      AssistantStage.ready,
+      language.index == 0 ? 'Request cancelled.' : language.tr('cancel'),
+    );
   }
 
   void _forget() {
@@ -212,7 +272,9 @@ class AssistantController extends ChangeNotifier {
     } catch (_) {
       _show(
         AssistantStage.ready,
-        'Local history may still be stored. Try clearing it again.',
+        language.index == 0
+            ? 'Local history may still be stored. Try clearing it again.'
+            : language.tr('historyError'),
       );
     }
   }
@@ -236,15 +298,98 @@ class AssistantController extends ChangeNotifier {
     return (row.read<int>('local_count'), row.read<int>('data_version'));
   }
 
+  Future<void> _update(LocalExchange row, DraftBatch batch) async {
+    final l = row.content.language;
+    final text = switch (batch.state) {
+      DraftState.committed =>
+        l.tr('saved', l.amount(batch.totalPaise)) +
+            (batch.items.length == 1 &&
+                    assistantCategories.contains(batch.items.single.category)
+                ? ' ' +
+                      l.tr('category') +
+                      ' · ' +
+                      l.categoryName(batch.items.single.category) +
+                      '.'
+                : ''),
+      DraftState.discarded => l.tr('discarded'),
+      _ => l.tr('check'),
+    };
+    final content = ReplyContent(l, draft: batch, reports: row.content.reports);
+    await device.history.append(
+      turnId: row.turnId,
+      question: row.question,
+      answer: text,
+      content: content,
+      replace: true,
+    );
+    drafts[row.turnId] = [batch];
+    exchanges = await device.history.load();
+  }
+
+  Future<void> review(
+    LocalExchange row,
+    DraftBatch next, {
+    bool save = false,
+    bool discard = false,
+  }) async {
+    final original = row.content.draft;
+    if (stage != AssistantStage.ready ||
+        original == null ||
+        original.state != DraftState.editing ||
+        !exchanges.contains(row) ||
+        next.id != original.id ||
+        next.state != DraftState.editing ||
+        next.items.any(
+          (i) => !original.items.any((o) => o.operationId == i.operationId),
+        ))
+      return;
+    _show(AssistantStage.changing);
+    try {
+      next.validate(device.now());
+      if (save && discard) throw const FormatException();
+      if (save) {
+        // Journal the exact confirmed IDs before the local transaction.
+        await _update(row, next.revise(status: DraftState.confirming));
+        try {
+          await next.commit(personalLedger!);
+        } catch (_) {
+          if (!await next.persisted(personalLedger!)) {
+            await _update(row, next);
+            rethrow;
+          }
+        }
+      }
+      await _update(
+        row,
+        next.revise(
+          status: save
+              ? DraftState.committed
+              : discard
+              ? DraftState.discarded
+              : DraftState.editing,
+        ),
+      );
+      _show(AssistantStage.ready);
+    } catch (_) {
+      _show(AssistantStage.ready, language.tr('error'));
+    }
+  }
+
   Future<bool> send(String reviewed) async {
-    if (stage != AssistantStage.ready || coolingDown || reviewed.trim().isEmpty)
+    final original = reviewed.trim();
+    reviewed = previewText(reviewed);
+    final display = asciiDigits(original) == reviewed ? original : reviewed;
+    if (stage != AssistantStage.ready ||
+        coolingDown ||
+        reviewed.trim().isEmpty ||
+        reviewed.length > 2000)
       return false;
     final turn = ++_generation;
     bool current() => !_disposed && turn == _generation;
     final ledger = personalLedger;
     final tools = _tools = ledger == null
         ? null
-        : PersonalAssistantTools(ledger, now: device.now);
+        : PersonalAssistantTools(ledger, now: device.now, excluded: excluded);
     final id = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -252,72 +397,256 @@ class AssistantController extends ChangeNotifier {
     final messages = <ChatMessage>[UserMessage(reviewed)];
     final approved = <ConsentSnapshot>[];
     final proposals = <DraftBatch>[];
-    final code = language.code;
+    final lang = autoReply ? detectedLanguage(reviewed, language) : language;
+    final code = lang.code;
+    final reports = <Report>[];
+    Future<bool> finish(String text) async {
+      if (!current()) return false;
+      _deadline?.cancel();
+      pendingQuestion = null;
+      final content = ReplyContent(
+        lang,
+        reports: reports,
+        draft: proposals.firstOrNull,
+      );
+      if (approved.isNotEmpty) summaries[id] = approved;
+      if (proposals.isNotEmpty) drafts[id] = proposals;
+      _show(AssistantStage.changing);
+      try {
+        await device.history.append(
+          turnId: id,
+          question: display,
+          answer: text,
+          content: content,
+        );
+        exchanges = await device.history.load();
+        summaries.removeWhere((k, _) => !exchanges.any((r) => r.turnId == k));
+        drafts.removeWhere((k, _) => !exchanges.any((r) => r.turnId == k));
+        if (current()) _show(AssistantStage.ready);
+      } catch (_) {
+        exchanges = [
+          ...exchanges,
+          (
+            turnId: id,
+            question: display,
+            answer: text,
+            savedAt: DateTime.now().toUtc(),
+            content: content,
+          ),
+        ];
+        if (current())
+          _show(
+            AssistantStage.ready,
+            language.index == 0
+                ? 'Reply available. Could not save local history.'
+                : language.tr('historyError'),
+          );
+      }
+      return true;
+    }
+
     var rounds = 0, calls = 0;
     (int, int)? version;
-    pendingQuestion = reviewed;
+    pendingQuestion = display;
     _deadline = Timer(turnDeadline, () {
       if (!current()) return;
       _interrupt();
       _show(
         AssistantStage.ready,
-        'Request timed out. Review and send again when ready.',
+        language.index == 0
+            ? 'Request timed out. Review and send again when ready.'
+            : language.tr('timeout'),
       );
     });
     _show(AssistantStage.sending);
     try {
+      if (redirect(reviewed)) return await finish(lang.tr('redirect'));
+      final previous = exchanges
+          .lastOrNull
+          ?.content
+          .reports
+          .singleOrNull
+          ?.data['targetPaise'];
+      final followUp =
+          previous is int &&
+          previous > 0 &&
+          previous <= maxPaise &&
+          savingsPeriod(reviewed, device.now()) != null &&
+          savingsFollowUp(reviewed);
+      final targetRequest =
+          followUp ||
+          savingsIntent.hasMatch(reviewed) ||
+          reviewed.toLowerCase().contains('reduce my spending');
+      final targetText = targetRequest
+          ? withoutSavingsDates(reviewed)
+          : reviewed;
+      final numbers = followUp ? [previous] : amounts(targetText);
+      final explicitPeriod = targetRequest
+          ? savingsPeriod(reviewed, device.now())
+          : null;
+      if (tools != null) {
+        final repeated = exchanges
+            .where(
+              (e) =>
+                  previewText(e.question) == reviewed &&
+                  e.content.draft != null &&
+                  (e.content.draft!.state == DraftState.editing ||
+                      day(e.savedAt.toLocal()) == day(device.now())) &&
+                  e.content.draft!.state != DraftState.discarded,
+            )
+            .lastOrNull;
+        if (repeated != null) {
+          pendingQuestion = null;
+          _show(AssistantStage.ready, repeated.answer);
+          return true;
+        }
+        final local = localExpense(reviewed, device.now());
+        if (local != null) {
+          final prepared = await tools.prepareCall(id, local);
+          proposals.add(prepared.draft!);
+          return await finish(lang.tr('check'));
+        }
+        if (explicitPeriod == -1) return await finish(lang.tr('chooseMonth'));
+        if (numbers.length == 1 &&
+            numbers.single > 0 &&
+            numbers.single <= maxPaise &&
+            targetRequest &&
+            validMoneyInput(targetText) &&
+            !reviewed.contains('[private]') &&
+            !RegExp(
+              r'\b(?:draft|ledger|spent|salary|income|earn|earned|paid|balance|already|saved|have|bills?|each week|weekly|daily|yearly|annually)\b|बचाए|खर्च किए',
+              caseSensitive: false,
+            ).hasMatch(reviewed) &&
+            (explicitPeriod != null ||
+                RegExp(
+                  r'₹|month|मही|মাস|rupees|[\u0900-\u0dff]',
+                  caseSensitive: false,
+                ).hasMatch(reviewed))) {
+          final estimate = await tools.savings(
+            numbers.single,
+            offset: explicitPeriod,
+          );
+          if (estimate == null)
+            return await finish(
+              lang.tr(explicitPeriod == null ? 'empty' : 'noMonth'),
+            );
+          final snapshot = ConsentSnapshot.savings(
+            const AssistantToolCall('local', 'propose_savings', '{}'),
+            id,
+            device.now(),
+            estimate.start,
+            estimate.plan,
+          );
+          final report = Report.from(snapshot, {
+            'partial': estimate.partial,
+            if (estimate.comparisonStart != null) ...{
+              'comparisonStart': day(estimate.comparisonStart!),
+              'comparisonPaise': estimate.comparisonPaise,
+              if (estimate.monthlyScenarioPaise != null)
+                'monthlyScenarioPaise': estimate.monthlyScenarioPaise,
+            },
+            'commitments': estimate.commitments,
+          });
+          reports.add(report);
+          return await finish(report.explain(lang));
+        }
+      }
+      // Mayura only assists ambiguous Romanized or code-mixed, fact-free questions.
+      final script = scriptOf(reviewed);
+      bool translated = false;
+      if ((script != null && RegExp('[A-Za-z]{3}').hasMatch(reviewed) ||
+              script == null && romanizedFinance.hasMatch(reviewed)) &&
+          safeTranslation(reviewed) &&
+          !completed.hasMatch(reviewed) &&
+          reviewed.length <= 500) {
+        try {
+          final hint = await device.transport.translate(
+            reviewed,
+            'auto',
+            'en-IN',
+          );
+          if (!current()) return false;
+
+          if (!unsafeReply(hint) &&
+              previewText(hint) == hint &&
+              scriptOf(hint) == null &&
+              safeTranslation(hint) &&
+              !completed.hasMatch(hint)) {
+            translated = true;
+            messages[0] = UserMessage('$reviewed\nLanguage hint: $hint');
+          }
+        } on AssistantFailure {
+          /* Original remains authoritative. */
+        }
+      }
       while (current()) {
         if (version != null && await _version(ledger!) != version) {
           if (!current()) return false;
           _interrupt();
           _show(
             AssistantStage.ready,
-            'Your ledger changed. Please request a fresh summary.',
+            language.index == 0
+                ? 'Your ledger changed. Please request a fresh summary.'
+                : language.tr('stale'),
           );
           return false;
         }
         if (!current()) return false;
         final reply = await device.transport.chat(ChatTurn(id, code, messages));
         if (!current()) return false;
+        if (version != null && await _version(ledger!) != version)
+          throw const AssistantFailure(FailureCode.validation);
+        if (!current()) return false;
         final message = reply.assistantMessage;
         if (reply.finishReason == 'stop' && message.calls.isEmpty) {
-          final text = message.content!;
-          _deadline?.cancel();
-          // Commit the final pair to the display before saving. A storage
-          // failure must never turn a paid success into a retry.
-          pendingQuestion = null;
-          exchanges = [
-            ...exchanges,
-            (
-              turnId: id,
-              question: reviewed,
-              answer: text,
-              savedAt: DateTime.now().toUtc(),
-            ),
-          ];
-          if (exchanges.length > AssistantHistory.maxExchanges) {
-            final oldest = exchanges.removeAt(0);
-            drafts.remove(oldest.turnId);
-            summaries.remove(oldest.turnId);
-          }
-          if (approved.isNotEmpty) summaries[id] = approved;
-          if (proposals.isNotEmpty) drafts[id] = proposals;
-          _show(AssistantStage.changing);
-          try {
-            await device.history.append(
-              turnId: id,
-              question: reviewed,
-              answer: text,
+          if (proposals.isNotEmpty) return await finish(lang.tr('check'));
+          if (reports.isNotEmpty)
+            return await finish(reports.map((r) => r.explain(lang)).join(' '));
+          if (tools != null && rounds == 0 && asksBudget(reviewed)) {
+            final local = AssistantToolCall(
+              'budget',
+              'get_budget_status',
+              '{"month":"${monthKey(device.now())}"}',
             );
-            if (current()) _show(AssistantStage.ready);
-          } catch (_) {
-            if (current())
-              _show(
-                AssistantStage.ready,
-                'Reply available. Could not save local history.',
-              );
+            final data = await tools.prepareCall(id, local);
+            final report = Report.from(
+              data.snapshot!,
+              tools.localDetails['budget'],
+            );
+            reports.add(report);
+            return await finish(report.explain(lang));
           }
-          return true;
+          var text = message.content ?? '';
+          if (tools != null &&
+              rounds == 0 &&
+              completed.hasMatch(reviewed) &&
+              numbers.isNotEmpty &&
+              !futureOrQuestion.hasMatch(reviewed))
+            return await finish(lang.tr('clarify'));
+          if (unsafeReply(text) || redirect(text) || previewText(text) != text)
+            return await finish(lang.tr('redirect'));
+          if (lang != AssistantLanguage.english &&
+              scriptOf(text) == null &&
+              safeTranslation(text) &&
+              text.split(' ').length > 3) {
+            try {
+              final translated = await device.transport.translate(
+                text,
+                'en-IN',
+                code,
+              );
+              if (!current()) return false;
+              if (previewText(translated) == translated &&
+                  !unsafeReply(translated) &&
+                  safeTranslation(translated) &&
+                  detectedLanguage(translated, lang) == lang &&
+                  scriptOf(translated) != null)
+                text = translated;
+            } on AssistantFailure {
+              /* Keep the original answer. */
+            }
+          }
+          return await finish(text);
         }
         calls += message.calls.length;
         if (reply.finishReason != 'tool_calls' ||
@@ -333,12 +662,69 @@ class AssistantController extends ChangeNotifier {
         if (!current()) return false;
         messages.add(message);
         for (final call in message.calls) {
+          if (translated &&
+              (call.name == ToolName.expenses.wire ||
+                  call.name == ToolName.savings.wire))
+            throw const AssistantFailure(FailureCode.validation);
+          if (targetRequest &&
+              numbers.length == 1 &&
+              (call.name == ToolName.categories.wire ||
+                  call.name == ToolName.savings.wire)) {
+            final expected = await tools.savings(
+              numbers.single,
+              offset: explicitPeriod,
+            );
+            if (!current()) return false;
+            if (expected == null) return await finish(lang.tr('noMonth'));
+            final args = validateTool(call, device.now());
+            final month = args is SavingsArguments
+                ? args.month
+                : (args as SummaryArguments).month;
+            if (month != monthKey(expected.start))
+              throw const AssistantFailure(FailureCode.validation);
+          }
           final prepared = await tools.prepareCall(id, call);
           if (!current()) return false;
           if (prepared.draft case final draft?) {
+            final now = device.now();
+            final expected = day(
+              DateTime(
+                now.year,
+                now.month,
+                now.day - (yesterday.hasMatch(reviewed) ? 1 : 0),
+              ),
+            );
+            if (proposals.isNotEmpty ||
+                draft.vendor != null &&
+                    (!reviewed.toLowerCase().contains(
+                          draft.vendor!.toLowerCase(),
+                        ) ||
+                        previewText(draft.vendor!) != draft.vendor) ||
+                !completed.hasMatch(reviewed) ||
+                !confirmable(reviewed) ||
+                numbers.isEmpty ||
+                !listEquals(
+                  numbers,
+                  draft.items.map((i) => i.amountPaise).toList(),
+                ) ||
+                day(draft.date) != expected ||
+                draft.items.any(
+                  (i) =>
+                      i.description.contains('_') ||
+                      redirect(i.description) ||
+                      previewText(i.description) != i.description,
+                ))
+              throw const AssistantFailure(FailureCode.validation);
             proposals.add(draft);
-            messages.add(AssistantToolResult.draftReady(call.id));
-            continue;
+            return await finish(lang.tr('check'));
+          }
+          if (prepared.plan case final plan?) {
+            if (!targetRequest ||
+                numbers.length != 1 ||
+                numbers.single != plan.targetPaise ||
+                !validMoneyInput(targetText)) {
+              throw const AssistantFailure(FailureCode.validation);
+            }
           }
           final snapshot = consent = prepared.snapshot!;
           final decision = _decision = Completer<bool>();
@@ -346,7 +732,12 @@ class AssistantController extends ChangeNotifier {
           final allow = await decision.future;
           if (!current()) return false;
           final result = snapshot.decide(activeTurnId: id, approved: allow);
-          if (snapshot.approved) approved.add(snapshot);
+          if (snapshot.approved) {
+            approved.add(snapshot);
+            if (prepared.plan != null)
+              reports.removeWhere((r) => r.name == ToolName.categories.wire);
+            reports.add(Report.from(snapshot, tools.localDetails[call.id]));
+          }
           messages.add(result);
         }
       }
@@ -355,12 +746,19 @@ class AssistantController extends ChangeNotifier {
         pendingQuestion = null;
         stage = AssistantStage.ready;
         if (failure is AssistantFailure &&
+            reports.isNotEmpty &&
+            const {
+              FailureCode.unavailable,
+              FailureCode.timeout,
+            }.contains(failure.code) &&
+            ledger != null &&
+            await _version(ledger) == version) {
+          return await finish(reports.map((r) => r.explain(lang)).join(' '));
+        }
+        if (failure is AssistantFailure &&
             failure.code == FailureCode.forbidden &&
             messages.last is AssistantMessage) {
-          _show(
-            stage,
-            'A savings estimate needs an approved breakdown from last month.',
-          );
+          _show(stage, language.tr('needApproval'));
         } else {
           noteFailure(failure);
         }
@@ -376,26 +774,42 @@ class AssistantController extends ChangeNotifier {
   }
 
   static final _random = Random.secure();
-  static String _failure(Object failure) => switch (failure is AssistantFailure
-      ? failure.code
-      : null) {
-    FailureCode.authRequired ||
-    FailureCode.forbidden => 'Could not reconnect. Try again when ready.',
-    FailureCode.upstreamBadResponse => 'The assistant returned an incomplete or invalid reply. Try a simpler question.',
-    FailureCode.rateLimited =>
-      failure is AssistantFailure && failure.retryAfter != null
-          ? 'Too many requests. Wait ${failure.retryAfter!.inSeconds} seconds before retrying.'
-          : 'Too many requests. Try again later.',
-    FailureCode.quotaExhausted => 'The daily demo allowance has been used.',
-    FailureCode.timeout => 'Request timed out. Try again when ready.',
-    FailureCode.unavailable =>
-      'Kuber AI is unavailable. You can still use your local ledger.',
-    FailureCode.offline =>
-      'Check your connection. Your local ledger is available offline.',
-    FailureCode.tooLarge => 'Shorten your message before sending.',
-    FailureCode.validation => 'Check your entry and try again.',
-    _ => 'Could not complete the request. Try again when ready.',
-  };
+  String _failure(Object failure) {
+    if (language != AssistantLanguage.english) {
+      if (failure is AssistantFailure &&
+          (failure.code == FailureCode.unavailable ||
+              failure.code == FailureCode.offline)) {
+        return language.tr('error') + ' ' + language.tr('offline');
+      }
+      return language.tr(switch (failure is AssistantFailure
+          ? failure.code
+          : null) {
+        FailureCode.quotaExhausted => 'quota',
+        FailureCode.timeout => 'timeout',
+        FailureCode.rateLimited => 'busy',
+        FailureCode.validation => 'review',
+        _ => 'error',
+      });
+    }
+    return switch (failure is AssistantFailure ? failure.code : null) {
+      FailureCode.authRequired ||
+      FailureCode.forbidden => 'Could not reconnect. Try again when ready.',
+      FailureCode.upstreamBadResponse => 'The assistant returned an incomplete or invalid reply. Try a simpler question.',
+      FailureCode.rateLimited =>
+        failure is AssistantFailure && failure.retryAfter != null
+            ? 'Too many requests. Wait ${failure.retryAfter!.inSeconds} seconds before retrying.'
+            : 'Too many requests. Try again later.',
+      FailureCode.quotaExhausted => 'The daily demo allowance has been used.',
+      FailureCode.timeout => 'Request timed out. Try again when ready.',
+      FailureCode.unavailable =>
+        'Kuber AI is unavailable. You can still use your local ledger.',
+      FailureCode.offline =>
+        'Check your connection. Your local ledger is available offline.',
+      FailureCode.tooLarge => 'Shorten your message before sending.',
+      FailureCode.validation => 'Check your entry and try again.',
+      _ => 'Could not complete the request. Try again when ready.',
+    };
+  }
 
   @override
   void dispose() {
@@ -408,21 +822,17 @@ class AssistantController extends ChangeNotifier {
   }
 }
 
-// The user reviews the exact sanitized text before it is sent. Pattern
+// Masked text is reviewed before sending. Pattern
 // matching is best effort and cannot identify every name or identifier.
-String previewText(String input) => input
+String previewText(String input) => asciiDigits(input)
     .trim()
     .replaceAll(
       RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]'),
       '',
     )
-    .replaceAllMapped(RegExp(r'[०-९০-৯]'), (m) {
-      final n = m[0]!.codeUnitAt(0);
-      return (n - (n >= 0x09e6 ? 0x09e6 : 0x0966)).toString();
-    })
     .replaceAll(
       RegExp(
-        r'[\w.+-]+@[\w.-]+|\b[a-z]{5}\d{4}[a-z]\b|(?:\+?\d[ -]?){10,19}(?!\d)',
+        r'(?:\b(?:otp|pin|cvv|ifsc|password|passcode|api[ _-]?key|account(?: number| no\.?)?|a/c)\b|पासवर्ड|ओटीपी|পাসওয়ার্ড|ওটিপি)\s*(?:is|है|:|=|-)?\s*[\w./+_-]{3,}|\b[A-Z]{4}0[A-Z0-9]{6}\b|[\w.+-]+@[\w.-]+|\b[a-z]{5}\d{4}[a-z]\b|(?:\+?\d[ -]?){10,19}(?!\d)',
         caseSensitive: false,
       ),
       '[private]',

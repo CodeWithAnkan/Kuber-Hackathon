@@ -44,26 +44,6 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "kuberai/family")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "shareInvite") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                val text = call.argument<String>("text")
-                val send = when (call.argument<String>("target")) {
-                    "Messages" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
-                        .putExtra("sms_body", text)
-                    "WhatsApp", "Gmail" -> Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        setPackage(if (call.argument<String>("target") == "WhatsApp") "com.whatsapp" else "com.google.android.gm")
-                        putExtra(Intent.EXTRA_TEXT, text)
-                    }
-                    else -> null
-                }
-                // Fall back to Android's chooser if the requested app is unavailable.
-                result.success(send != null && runCatching { startActivity(send) }.isSuccess)
-            }
         val widgets = MethodChannel(engine.dartExecutor.binaryMessenger, "kuberai/widgets")
         widgets.setMethodCallHandler { call, result ->
             try {
