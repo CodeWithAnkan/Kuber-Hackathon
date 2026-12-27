@@ -79,6 +79,10 @@ The current source adds two workflows under **Personal AI → Financial Insights
 - **Smart document capture** lets you review a camera photo, a gallery image or the first page of a PDF before upload. Check the extracted fields and confidence warnings, choose expense or bill, then edit and confirm. Only the reviewed total enters the ledger. Refunds and transfers flagged during review are blocked.
 - **Potential savings → Deep financial analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
 
+## AI Architecture
+
+[![Architecture diagram of codewithankan/kuber-hackathon](https://gitdiagram.com/codewithankan/kuber-hackathon/diagram.png)](https://gitdiagram.com/codewithankan/kuber-hackathon?utm_source=readme&utm_medium=picture)
+
 ## See how Kuber works
 
 ### 1. AI architecture
