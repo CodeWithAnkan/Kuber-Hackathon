@@ -1,3 +1,5 @@
+import { documentRoutes } from "./routes/documents.js";
+import { deepAnalysis } from "./routes/deep-analysis.js";
 import { translate } from "./routes/translate.js";
 import express, { type RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
@@ -66,6 +68,7 @@ export function createApp(
       if (op === "chat")
         res.locals.chatDeadline = (turnId: string) =>
           limits.chatDeadline(id, turnId);
+      res.locals.installation = id;
       res.locals.sarvam = bindUpstream(
         config,
         limits,
@@ -92,6 +95,20 @@ export function createApp(
       json,
       insightChat(now, mode),
     );
+  const docs = documentRoutes(config.quota, options.quotaSend, now);
+  app.post("/api/v1/documents", protect("documents"), docs.upload, docs.submit);
+  app.get("/api/v1/documents/:id", protect("documentRead"), docs.read);
+  app.get(
+    "/api/v1/documents/:id/results",
+    protect("documentRead"),
+    docs.results,
+  );
+  app.post(
+    "/api/v1/insights/deep-analysis",
+    protect("analysis"),
+    json,
+    deepAnalysis(now),
+  );
   app.post("/api/v1/translate", protect("translate"), json, translate);
   app.post("/api/v1/chat", protect("chat"), json, chatRoute(now));
   app.post("/api/v1/transcribe", protect("transcribe"), upload, transcribe);

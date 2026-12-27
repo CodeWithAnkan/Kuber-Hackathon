@@ -12,6 +12,9 @@ import 'assistant_strings.dart';
 import 'assistant_tools.dart';
 import 'assistant_transport.dart';
 import 'insights.dart';
+import 'deep_analysis.dart';
+import 'document_screen.dart';
+import 'member_words.dart';
 
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({
@@ -46,6 +49,8 @@ class _InsightsScreenState extends State<InsightsScreen>
   String category = 'dining';
   bool busy = false;
   FinancialSnapshot? snapshot;
+  DeepAnalysisReview? deep;
+  bool specialist = false;
   Assessment? result;
   final replies = <({String? question, String text})>[];
   String? error;
@@ -89,6 +94,8 @@ class _InsightsScreenState extends State<InsightsScreen>
     if (busy) widget.transport.cancel();
     busy = false;
     snapshot = null;
+    deep = null;
+    specialist = false;
     result = null;
     followUp.clear();
     replies.clear();
@@ -192,6 +199,56 @@ class _InsightsScreenState extends State<InsightsScreen>
       return;
     }
     snapshot = s;
+    expiry = Timer(FinancialSnapshot.lifetime, expireReview);
+  }
+
+  Future<void> reviewSavings(int token) async {
+    if (monthly == null) {
+      showFieldErrors = true;
+      return;
+    }
+    final data = await DeepAnalysisReview.read(
+      widget.ledger,
+      widget.now(),
+      targetPaise: parsePaise(asciiDigits(target.text))!,
+      months: duration!,
+      excluded: widget.excluded,
+    );
+    if (token != generation) return;
+    if (data == null) {
+      error = l.tr('insufficient');
+      return;
+    }
+    deep = data;
+    expiry = Timer(FinancialSnapshot.lifetime, expireReview);
+  }
+
+  Future<void> analyse(int token) async {
+    final data = deep!;
+    final current = await data.current(widget.ledger, widget.now());
+    if (token != generation) return;
+    if (!current) {
+      expireReview();
+      return;
+    }
+    final rows = await widget.transport.analyseSavings(data);
+    if (token != generation) return;
+    final checked = await data.validate(widget.ledger, widget.now, rows);
+    if (token != generation) return;
+    if (checked == null) {
+      expireReview();
+      return;
+    }
+    if (checked.plans.any(
+      (p) => p.potentialReductionPaise > 9007199254740991 ~/ duration!,
+    )) {
+      error = l.tr('invalidMonths');
+      return;
+    }
+    expiry?.cancel();
+    snapshot = checked;
+    specialist = true;
+    deep = null;
     expiry = Timer(FinancialSnapshot.lifetime, expireReview);
   }
 
@@ -352,7 +409,28 @@ class _InsightsScreenState extends State<InsightsScreen>
         for (final c in plan.cuts)
           row(l.categoryName(c.category), -c.proposedReductionPaise),
         row(l.tr('project'), plan.projectedSpendPaise),
-        row(l.tr('gap'), plan.shortfallPaise),
+        row(
+          l.tr('gap') + (specialist ? ' · ' + l.tr('month') : ''),
+          plan.shortfallPaise,
+        ),
+        if (specialist) ...[
+          row(
+            l.member('projected') +
+                ' · ' +
+                l.digits(duration.toString()) +
+                ' ×',
+            plan.potentialReductionPaise * duration!,
+          ),
+          row(l.tr('goalTotal'), parsePaise(asciiDigits(target.text))!),
+          row(
+            l.tr('gap'),
+            max(
+              0,
+              parsePaise(asciiDigits(target.text))! -
+                  plan.potentialReductionPaise * duration!,
+            ),
+          ),
+        ],
       ],
     ];
   }
@@ -390,12 +468,66 @@ class _InsightsScreenState extends State<InsightsScreen>
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: SingleChildScrollView(
-            key: ValueKey(snapshot?.id),
+            key: ValueKey<Object?>(snapshot?.id ?? deep),
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (snapshot == null) ...[
+                if (deep case final d?) ...[
+                  Glass(
+                    padding: 16,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(l.member('deep'), style: heading),
+                        Text(
+                          l.tr('actual') + ' · ' + l.monthLabel(day(d.month)),
+                          style: caption,
+                        ),
+                        for (final e in d.eligiblePaise.entries)
+                          row(l.categoryName(e.key), e.value),
+                        if (d.priorPaise.isNotEmpty) ...[
+                          const Divider(),
+                          Text(
+                            l.monthLabel(
+                              day(DateTime(d.month.year, d.month.month - 1)),
+                            ),
+                            style: caption,
+                          ),
+                          for (final e in d.priorPaise.entries)
+                            row(l.categoryName(e.key), e.value),
+                          if (d.eligiblePaise.keys.any(
+                            d.priorPaise.containsKey,
+                          )) ...[
+                            Text(l.tr('change'), style: caption),
+                            for (final e in d.eligiblePaise.entries)
+                              if (d.priorPaise[e.key] case final prior?)
+                                row(
+                                  l.categoryName(e.key),
+                                  e.value - prior,
+                                  delta: true,
+                                ),
+                          ],
+                        ],
+                        const Divider(),
+                        if (d.monthlyCommitmentsPaise case final n?)
+                          row(l.tr('repeat') + ' · ' + l.tr('month'), n),
+                        row(l.tr('goal'), d.monthlyTargetPaise),
+                        Text(l.tr('idea')),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(l.tr('share') + ' ' + l.tr('retained')),
+                  FilledButton(
+                    onPressed: busy ? null : () => run(analyse),
+                    child: Text(l.tr('allow') + ' · Token Factory'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => setState(reset),
+                    child: Text(l.tr('edit')),
+                  ),
+                ] else if (snapshot == null) ...[
                   Text(l.tr('footer') + ' ' + l.tr('retained'), style: caption),
                   TextField(
                     controller: question,
@@ -487,18 +619,46 @@ class _InsightsScreenState extends State<InsightsScreen>
                       onChanged: (_) => setState(() => error = null),
                     ),
                     if (monthly case final n?) row(l.tr('goal'), n),
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : () => run(reviewSavings),
+                      icon: const Icon(Icons.insights),
+                      label: Text(l.member('deep')),
+                    ),
                   ],
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: busy ? null : () => run(preview),
                     child: Text(l.tr('reviewLabel')),
                   ),
+                  const Divider(height: 32),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.document_scanner_outlined),
+                    label: Text(l.member('capture')),
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DocumentScreen(
+                                ledger: widget.ledger,
+                                language: l,
+                                transport: widget.transport,
+                              ),
+                            ),
+                          ),
+                  ),
                 ] else ...[
                   Glass(
                     padding: 16,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: facts(snapshot!),
+                      children: [
+                        if (specialist)
+                          Text(
+                            l.member('deep') + ' · Token Factory',
+                            style: caption,
+                          ),
+                        ...facts(snapshot!),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),

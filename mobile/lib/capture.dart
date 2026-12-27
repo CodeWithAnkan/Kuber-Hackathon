@@ -24,7 +24,9 @@ class _EntryFields {
     String? memo,
     String? seller,
     this.purchasedOn,
-  }) : name = TextEditingController(text: description),
+    String? operationId,
+  }) : operation = operationId ?? newOperationId(),
+       name = TextEditingController(text: description),
        vendor = TextEditingController(text: seller),
        amount = TextEditingController(text: value),
        tags = TextEditingController(text: labels?.join(', ')),
@@ -32,7 +34,7 @@ class _EntryFields {
 
   final TextEditingController name, amount, tags, note, vendor;
   DateTime? purchasedOn;
-  final operation = newOperationId();
+  final String operation;
 
   void dispose() {
     name.dispose();
@@ -58,6 +60,8 @@ class BillEditor extends StatefulWidget {
     this.startBulk = false,
     this.voiceEntry,
     this.initialVoiceDraft,
+    this.documentOperation,
+    this.documentMerchant,
   });
   final bool expense;
   final Bill? original;
@@ -71,6 +75,7 @@ class BillEditor extends StatefulWidget {
   final bool startBulk;
   final VoiceEntry? voiceEntry;
   final VoiceProposal? initialVoiceDraft;
+  final String? documentOperation, documentMerchant;
   @override
   State<BillEditor> createState() => _BillEditorState();
 }
@@ -134,6 +139,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   late final items = [
     _EntryFields(
       description: widget.fields.vendor,
+      operationId: widget.documentOperation,
       value: widget.fields.amount,
       labels: widget.original?.tags ?? widget.originalExpense?.tags,
       memo: widget.original?.note ?? widget.originalExpense?.note,
@@ -142,7 +148,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       _EntryFields(),
   ];
   late final merchant = TextEditingController(
-    text: widget.originalExpense?.vendor,
+    text: widget.originalExpense?.vendor ?? widget.documentMerchant,
   );
   TextEditingController? sharedTags;
   bool shared = false;
@@ -174,7 +180,8 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   }
 
   late DateTime? due = widget.expense
-      ? widget.spentOn ?? DateTime.now()
+      ? widget.spentOn ??
+            (widget.documentOperation == null ? DateTime.now() : null)
       : widget.fields.due;
   late DateTime? paymentDate = DateTime.tryParse(widget.original?.paidOn ?? "");
   late DateTime? invoice = widget.fields.invoice;
@@ -376,7 +383,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             : widget.expense
             ? due!
             : DateTime.now();
-        if (voiceReview != null) {
+        if (voiceReview != null || widget.documentOperation != null) {
           final total = items.fold<int>(
             0,
             (sum, e) => sum + parsePaise(asciiDigits(e.amount.text))!,
@@ -571,6 +578,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
           for (final (index, item) in items.indexed) itemFields(item, index),
           if (widget.expense &&
               widget.originalExpense == null &&
+              widget.documentOperation == null &&
               (!voiceExpenses || items.length < maxExpenseItems))
             TextButton.icon(
               onPressed: () {
@@ -676,7 +684,8 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
     final needsDueDate =
         widget.original?.scheduleId != null ||
         repeatMonths != null ||
-        (widget.expense && voiceReview != null);
+        (widget.expense &&
+            (voiceReview != null || widget.documentOperation != null));
     final content = AbsorbPointer(
       absorbing: saving,
       child: Form(

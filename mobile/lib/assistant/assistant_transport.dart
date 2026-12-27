@@ -10,10 +10,15 @@ import 'assistant_strings.dart';
 import 'assistant_models.dart';
 import 'assistant_tools.dart';
 import 'insights.dart';
+import 'deep_analysis.dart';
 import 'dictation.dart';
 
 /// AssistantDevice owns the session and supplies a renewing transport.
 abstract interface class AssistantTransport {
+  String get documentKey;
+  Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime);
+  Future<Map<String, dynamic>> readDocument(String id, {bool results = false});
+  Future<List<Map<String, dynamic>>> analyseSavings(DeepAnalysisReview review);
   Future<VoiceProposal> dictate(
     VoiceClip clip,
     String language, {
@@ -42,6 +47,21 @@ abstract interface class AssistantTransport {
 /// Every other failure needs a new user action. Never renew to sign out.
 final class RenewingTransport implements AssistantTransport {
   RenewingTransport(this.inner, this.current, this.renew, this.now);
+  @override
+  String get documentKey => inner.documentKey;
+
+  @override
+  Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime) =>
+      _protected(() => inner.uploadDocument(bytes, mime));
+  @override
+  Future<Map<String, dynamic>> readDocument(
+    String id, {
+    bool results = false,
+  }) => _protected(() => inner.readDocument(id, results: results));
+  @override
+  Future<List<Map<String, dynamic>>> analyseSavings(
+    DeepAnalysisReview review,
+  ) => _protected(() => inner.analyseSavings(review));
   final AssistantTransport inner;
   final AssistantSession? Function() current;
   final Future<void> Function() renew;
@@ -130,6 +150,8 @@ final class HttpAssistantTransport implements AssistantTransport {
     this.now = DateTime.now,
   });
   final AssistantConfig config;
+  @override
+  String get documentKey => 'kuber.ai.pending.v1.${config.origin.origin}';
   final AssistantSession? Function() session;
   final http.Client Function() createClient;
   final DateTime Function() now;
@@ -347,15 +369,67 @@ final class HttpAssistantTransport implements AssistantTransport {
     return SpeechAudio(_required(data['requestId']), data['wav'] as Uint8List);
   }
 
+  @override
+  Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime) {
+    if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) throw _large;
+    if (mime != 'image/png' && mime != 'image/jpeg') throw _invalid;
+    return _request(
+      'documents',
+      body: {'consent': 'true'},
+      image: bytes,
+      mime: mime,
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> readDocument(String id, {bool results = false}) {
+    if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(id)) throw _invalid;
+    return _request(
+      'documents/$id' + (results ? '/results' : ''),
+      method: 'GET',
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> analyseSavings(
+    DeepAnalysisReview review,
+  ) async {
+    final data = await _request(
+      'insights/deep-analysis',
+      body: review.payload(),
+    );
+    final rows = data['strategies'];
+    if (rows is! List ||
+        rows.length != 2 ||
+        rows.any((e) => e is! Map<String, dynamic>))
+      throw _bad;
+    return rows.cast<Map<String, dynamic>>();
+  }
+
   Future<Map<String, dynamic>> _request(
     String route, {
     Map<String, Object?>? body,
     VoiceClip? clip,
+    String method = 'POST',
+    Uint8List? image,
+    String? mime,
   }) async {
     final url = config.origin.resolve('/api/v1/$route');
     final stop = Completer<void>();
     final http.BaseRequest request;
-    if (clip != null) {
+    if (image != null) {
+      request =
+          http.AbortableMultipartRequest('POST', url, abortTrigger: stop.future)
+            ..fields.addAll(body!.cast<String, String>())
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                image,
+                filename: mime == 'image/png' ? 'image.png' : 'image.jpg',
+                contentType: http.MediaType.parse(mime!),
+              ),
+            );
+    } else if (clip != null) {
       request =
           http.AbortableMultipartRequest('POST', url, abortTrigger: stop.future)
             ..fields.addAll(body!.cast<String, String>())
@@ -369,7 +443,7 @@ final class HttpAssistantTransport implements AssistantTransport {
             );
     } else {
       final json = http.AbortableRequest(
-        'POST',
+        method,
         url,
         abortTrigger: stop.future,
       );

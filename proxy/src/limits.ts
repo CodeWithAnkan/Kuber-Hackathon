@@ -60,7 +60,11 @@ export class Limits {
     return Math.min(30000, remaining);
   }
   enter(id: string, op: Operation) {
-    this.check(op + ":" + id, op === "chat" ? 10 : 6, 60000);
+    this.check(
+      op + ":" + id,
+      op === "documentRead" ? 16 : op === "chat" ? 10 : 6,
+      60000,
+    );
     const count = this.active.get(id) ?? 0;
     if (count >= 2) throw new GatewayError("RATE_LIMITED", 1);
     this.active.set(id, count + 1);
