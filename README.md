@@ -1,4 +1,7 @@
 # Kuber — Make Every Rupee Count.
+<p align="center">
+  <img src="assets/kuber-wordmark.png" alt="Kuber logo" />
+</p>
 
 <p align="center">
   <strong>Your money. Your language. A clearer way to save.</strong><br/>
@@ -69,23 +72,111 @@ Chat naturally with Kuber using text or voice. Ask follow-up questions, explore 
 
 Kuber supports **English and ten Indian languages** across its multilingual assistant experience.
 
-## A complete, user-controlled journey
+## See how Kuber works
+
+### 1. AI architecture
+
+Kuber keeps personal financial data and deterministic calculations on the phone. The gateway securely brokers only the AI requests and approved context needed for each task.
+
+```mermaid
+flowchart LR
+    subgraph DEVICE["Android device · Flutter"]
+        UI["Kuber UI"]
+        AC["Assistant controller"]
+        CONSENT["Consent & privacy gate"]
+        TOOLS["Validated financial tools"]
+        LEDGER[("Local Drift / SQLite ledger")]
+        UI --> AC
+        AC --> TOOLS
+        TOOLS <--> LEDGER
+        AC --> CONSENT
+    end
+
+    CONSENT -->|"Approved context · HTTPS"| GW
+
+    subgraph CLOUD["Kuber gateway · Node.js / Express"]
+        GW["Authentication & validation"]
+        LIMITS["Rate limits"]
+        REDIS[("Upstash Redis")]
+        ROUTER["Provider router"]
+        GW --> LIMITS
+        LIMITS <--> REDIS
+        LIMITS --> ROUTER
+    end
+
+    subgraph SARVAM["Sarvam AI services"]
+        CHAT["Sarvam 105B · Chat & tools"]
+        STT["Saaras v4 · Transcription"]
+        TTS["Bulbul v4 Flash · Speech"]
+        TRANS["Mayura v1 · Translation"]
+        PRISM["Prism · Financial assessment"]
+        DICTATE["Dictate · Structured expense drafts"]
+    end
+
+    ROUTER --> CHAT
+    ROUTER --> STT
+    ROUTER --> TTS
+    ROUTER --> TRANS
+    ROUTER --> PRISM
+    ROUTER --> DICTATE
+
+    CHAT -->|"Validated answer / tool request"| AC
+    PRISM -->|"Assessment result"| AC
+    DICTATE -->|"Editable expense proposals"| AC
+    STT -->|"Editable transcript"| AC
+    TTS -->|"Audio response"| UI
+    TRANS -->|"Translated text"| AC
+```
+
+### 2. AI question-to-insight flow
+
+A normal assistant question and a structured Prism assessment take different paths. Both rely on the user's approved financial context; the model never gets direct database access.
 
 ```mermaid
 flowchart TD
-    A["Ask a question or record expenses"] --> B{"Choose a workflow"}
-    B -->|Financial question| C["Review relevant financial summary"]
-    C --> D["Approve sharing with Sarvam AI"]
-    D --> E["Prism assessment / 105B explanation"]
-    E --> F["Understand the result and next action"]
-    B -->|Voice expense entry| G["Dictate creates expense drafts"]
-    G --> H["Review and edit each expense"]
-    H --> I{"Confirm save?"}
-    I -->|Yes| J["Write to on-device ledger"]
-    I -->|No| K["Discard — no ledger change"]
+    Q["User asks a financial question"] --> LANG{"Mixed-language input?"}
+    LANG -->|"Yes, when eligible"| MAYURA["Mayura translation"]
+    LANG -->|"No"| INTENT["Resolve question intent"]
+    MAYURA --> INTENT
+
+    INTENT --> PATH{"Which experience?"}
+    PATH -->|"Conversation"| CHAT["Authenticated gateway → Sarvam 105B"]
+    CHAT --> TOOL{"Validated financial tool needed?"}
+    TOOL -->|"Yes"| LOCAL["Flutter reads approved local ledger data"]
+    LOCAL --> CHAT
+    TOOL -->|"No"| ANSWER["Generate contextual answer"]
+    CHAT --> ANSWER
+
+    PATH -->|"Financial Insights"| SNAP["Calculate and preview local assessment inputs"]
+    SNAP --> APPROVE["User approves sharing once"]
+    APPROVE --> PRISM["Prism assesses approved summary"]
+    PRISM --> EXPLAIN["105B explains result / follow-up"]
+
+    ANSWER --> SPEECH{"Listen to response?"}
+    EXPLAIN --> SPEECH
+    SPEECH -->|"Yes"| BULBUL["Bulbul v4 Flash"]
+    SPEECH -->|"No"| DISPLAY["Show response"]
+    BULBUL --> DISPLAY
 ```
 
-Kuber keeps the user in control. AI suggestions are not financial transactions, and speech recognition never silently saves an expense.
+### 3. Dictate: voice-to-ledger flow
+
+Dictate turns one recording into separate expense drafts. The user can correct every item and nothing is saved until confirmation.
+
+```mermaid
+flowchart TD
+    START["Personal Home → Record Expenses"] --> PERMISSION["Microphone permission & recording consent"]
+    PERMISSION --> RECORD["Record one or multiple purchases"]
+    RECORD --> UPLOAD["Secure upload to Kuber gateway"]
+    UPLOAD --> DICTATE["Sarvam Dictate structures the recording"]
+    DICTATE --> VALIDATE["Validate amounts, dates, merchants & categories"]
+    VALIDATE --> DRAFTS["Show independent editable expense drafts"]
+    DRAFTS --> REVIEW["User edits or removes individual items"]
+    REVIEW --> CONFIRM{"Explicitly confirm save?"}
+    CONFIRM -->|"Yes"| ATOMIC["Atomic local ledger write"]
+    CONFIRM -->|"No"| DISCARD["Discard drafts · no ledger change"]
+    ATOMIC --> RECEIPT["Show saved confirmation"]
+```
 
 ## Six Sarvam AI integrations
 
