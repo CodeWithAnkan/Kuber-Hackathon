@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import request from "supertest";
 import { fixture } from "./fixture.js";
 import { createApp } from "../src/server.js";
+import { language } from "../src/schemas.js";
 
 function wav(n = 32000) {
   const b = Buffer.alloc(44 + n);
@@ -20,6 +21,182 @@ function wav(n = 32000) {
   b.writeUInt32LE(n, 40);
   return b;
 }
+
+const clip = { filename: "clip.wav", contentType: "audio/wav" };
+test("eleven Dictate locales preserve code mixing and never guess an unmatched merchant", async () => {
+  for (const code of language.options) {
+    const { config, login } = fixture();
+    const upstream = code === "od-IN" ? "or-IN" : code;
+    let calls = 0;
+    const app = createApp(config, {
+      send: async (_, init) => {
+        calls++;
+        const body = init!.body as FormData;
+        assert.equal(body.get("language_code"), upstream);
+        assert.equal(body.get("mode"), "codemix");
+        assert.ok(String(body.get("output_rules")).length <= 4000);
+        const item = {
+          description: "Tea",
+          merchant: "Market",
+          category: "dining",
+          amount: "25",
+          date: "today",
+        };
+        const output = {
+          ambiguous: false,
+          items: [
+            item,
+            { ...item, merchant: "Invented", amount: "30", date: null },
+          ],
+        };
+        return Response.json({
+          model: body.get("model"),
+          text: "Market 25. Tea 30.",
+          transcript: "Market 25. Tea 30.",
+          language_code: calls === 1 ? upstream : "fr-FR",
+          degraded: null,
+          output: { text: JSON.stringify(output), degraded: null },
+        });
+      },
+    });
+    const token = await login(app);
+    const send = () =>
+      request(app)
+        .post("/api/v1/dictate")
+        .set("Authorization", token)
+        .field("language", code)
+        .field("kind", "expense")
+        .attach("file", wav(), clip);
+    const r = await send().expect(200);
+    assert.equal(r.body.languageCode, code);
+    assert.equal(r.body.items[0].merchant, "Market");
+    assert.equal(r.body.items[1].merchant, null);
+    assert.equal(r.body.items[1].date, null);
+    await send().expect(502);
+    assert.equal(calls, 2);
+  }
+});
+test("Dictate pins clip, rules, Odia and auto mapping, rejects blank, degraded or unstructured replies", async () => {
+  const { config, login } = fixture();
+  config.daily.dictate = 11;
+  const output = {
+    ambiguous: false,
+    items: [
+      {
+        description: "Tea",
+        merchant: null,
+        amount: "20",
+        date: "today",
+        category: "dining",
+      },
+    ],
+  };
+  const base = {
+    model: "dictate-v1-2026-11-04",
+    transcript: "Tea twenty",
+    text: "Tea 20",
+    language_code: "or-IN",
+    degraded: null,
+    output: { text: JSON.stringify(output), degraded: null },
+  };
+  const replies = [
+    base,
+    base,
+    { ...base, text: "" },
+    { ...base, degraded: "llm_timeout" },
+    { ...base, output: { text: "private", degraded: null } },
+    { ...base, output: { ...base.output, degraded: "invalid_format" } },
+    ...[
+      { ...output, items: Array(11).fill(output.items[0]) },
+      { ...output, items: [] },
+      { ...output, ambiguous: true },
+      { ...output, items: [{ ...output.items[0], amount: null }] },
+      {
+        ...output,
+        items: [
+          output.items[0],
+          {
+            ...output.items[0],
+            merchant: "Cafe",
+            amount: "120",
+            date: "monday",
+          },
+        ],
+      },
+    ].map((data) => ({
+      ...base,
+      text: "Tea 20 today Cafe 120 Monday",
+      output: { text: JSON.stringify(data), degraded: null },
+    })),
+  ];
+  let calls = 0;
+  const app = createApp(config, {
+    send: async (url, init) => {
+      assert.equal(url, "https://api.sarvam.ai/v2/dictate");
+      const form = init?.body as FormData;
+      assert.equal(form.get("language_code"), calls === 0 ? "or-IN" : "auto");
+      assert.equal(form.get("model"), base.model);
+      assert.equal((form.get("file") as File).name, "clip.wav");
+      assert.match(
+        String(form.get("output_rules")),
+        calls === 1 ? /due date/ : /purchase date/,
+      );
+      return Response.json(replies[calls++]);
+    },
+  });
+  let token = await login(app);
+  const post = (language = "unknown", kind = "expense") =>
+    request(app)
+      .post("/api/v1/dictate")
+      .set("Authorization", token)
+      .field("language", language)
+      .field("kind", kind)
+      .attach("file", wav(), clip);
+  await request(app).post("/api/v1/dictate").expect(401);
+  const r = await post("od-IN").expect(200);
+  assert.equal(r.body.languageCode, "od-IN");
+  assert.deepEqual(r.body.items, output.items);
+  await post("unknown", "bill").expect(200);
+  for (let i = 0; i < 5; i++) {
+    // Two installations share the daily cap but have separate minute windows.
+    if (i === 4) token = await fixture().login(app);
+    const failure = await post().expect(502);
+    assert.doesNotMatch(failure.text, /private|Tea/);
+  }
+  for (let i = 0; i < 3; i++) {
+    const failure = await post().expect(400);
+    assert.doesNotMatch(failure.text, /private|Tea/);
+  }
+  const multi = await post().expect(200);
+  assert.equal(multi.body.items[1].merchant, "Cafe");
+  assert.equal(multi.body.items[1].date, "monday");
+  await post().expect(402);
+  assert.equal(calls, 11);
+});
+
+test("explicit zero disables Dictate and it rejects unsupported language, extra fields and long audio", async () => {
+  const { config, login } = fixture();
+  config.daily.dictate = 0;
+  let calls = 0;
+  const app = createApp(config, {
+    send: async () => {
+      calls++;
+      throw Error();
+    },
+  });
+  const token = await login(app);
+  const post = (language = "en-IN") =>
+    request(app)
+      .post("/api/v1/dictate")
+      .set("Authorization", token)
+      .field("language", language)
+      .field("kind", "expense");
+  await post("fr-FR").attach("file", wav(), clip).expect(400);
+  await post().field("model", "x").attach("file", wav(), clip).expect(400);
+  await post().attach("file", wav(800002), clip).expect(413);
+  await post().attach("file", wav(), clip).expect(402);
+  assert.equal(calls, 0);
+});
 async function setup(send: typeof fetch) {
   const { config, login } = fixture();
   const app = createApp(config, { send });

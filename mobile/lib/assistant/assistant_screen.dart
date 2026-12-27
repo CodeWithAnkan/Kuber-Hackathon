@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../carbon.dart';
 import '../ledger.dart';
 import 'assistant_cards.dart';
+import 'insights_screen.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
 import 'assistant_models.dart';
@@ -334,6 +335,29 @@ class _AssistantScreenState extends State<AssistantScreen>
           ),
           actions: [
             if (_ready && !intercept) ...[
+              if (c.personalLedger != null)
+                IconButton(
+                  tooltip: c.language.tr('insights'),
+                  icon: const Icon(Icons.insights),
+                  onPressed: () async {
+                    focus.unfocus();
+                    final question = await Navigator.of(context).push(
+                      MaterialPageRoute<String>(
+                        builder: (_) => InsightsScreen(
+                          canOpenChat: draft.text.isEmpty,
+                          ledger: c.personalLedger!,
+                          language: c.language,
+                          transport: c.device.transport,
+                          excluded: Set.unmodifiable(c.excluded),
+                          now: c.device.now,
+                        ),
+                      ),
+                    );
+                    if (mounted && question != null && draft.text.isEmpty) {
+                      _select(question);
+                    }
+                  },
+                ),
               if (c.exchanges.isNotEmpty)
                 IconButton(
                   tooltip: c.language == AssistantLanguage.english
@@ -617,6 +641,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               const Icon(Icons.verified_user_outlined, size: 34),
               const SizedBox(height: 12),
               Text(c.activeLanguage.tr('share'), style: heading),
+              Text(c.activeLanguage.tr('retained'), style: caption),
               const SizedBox(height: 16),
               FinancialCard(Report.from(snapshot), c.activeLanguage),
               const SizedBox(height: 20),

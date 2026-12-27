@@ -21,6 +21,8 @@ typedef ExpenseItem = ({
   String operationId,
 });
 
+typedef Purchase = ({ExpenseItem item, DateTime date, String? vendor});
+
 String newOperationId() {
   final random = Random.secure();
   return List.generate(
@@ -370,24 +372,39 @@ class Ledger extends GeneratedDatabase {
     List<ExpenseItem> items,
     DateTime date, {
     String? vendor,
-  }) {
-    if (items.isEmpty || day(date).compareTo(day(DateTime.now())) > 0) {
+  }) => spendPurchases([
+    for (final item in items) (item: item, date: date, vendor: vendor),
+  ]);
+
+  /// One transaction and one stable ID per entry, including mixed-date batches.
+  Future<void> spendPurchases(List<Purchase> purchases) {
+    final batch = List<Purchase>.unmodifiable(purchases);
+    final today = day(DateTime.now());
+    if (batch.isEmpty ||
+        batch.any(
+          (p) =>
+              p.date.year < 1900 ||
+              p.date.year > 2100 ||
+              day(p.date).compareTo(today) > 0,
+        )) {
       throw ArgumentError('Choose items and a valid purchase date');
     }
     final operations = <String>{};
-    for (final item in items) {
+    for (final purchase in batch) {
+      final item = purchase.item;
       _validateEntry(item.description, item.paise);
       checkedNote(item.note);
       if (!operations.add(item.operationId))
         throw ArgumentError('Duplicate item ID');
     }
     return transaction(() async {
-      for (final item in items) {
+      for (final purchase in batch) {
+        final item = purchase.item;
         await spend(
           item.description,
           item.paise,
-          date,
-          vendor: vendor,
+          purchase.date,
+          vendor: purchase.vendor,
           tags: item.tags,
           note: item.note,
           operationId: item.operationId,

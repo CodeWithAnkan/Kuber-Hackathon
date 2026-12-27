@@ -16,6 +16,7 @@ import 'extraction.dart';
 import 'receipt_import.dart';
 
 import 'settings.dart';
+import 'assistant/voice_entry.dart';
 import 'assistant/assistant_config.dart';
 import 'assistant/assistant_onboarding.dart';
 import 'assistant/assistant_screen.dart';
@@ -116,8 +117,10 @@ class LedgerScreen extends ConsumerStatefulWidget {
     super.key,
     required this.ledger,
     this.captureReceipt = capture,
+    this.voiceEntry,
   });
   final Ledger ledger;
+  final VoiceEntry? voiceEntry;
   final Future<Receipt?> Function(ReceiptSource) captureReceipt;
   @override
   ConsumerState<LedgerScreen> createState() => _LedgerScreenState();
@@ -125,6 +128,8 @@ class LedgerScreen extends ConsumerStatefulWidget {
 
 class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   final _assistant = AssistantConfig.resolve();
+  late final _voiceEntry =
+      widget.voiceEntry ?? (_assistant == null ? null : VoiceEntry(_assistant));
   late final AppLifecycleListener _lifecycle;
   final _updates = UpdateNotices();
   final _updateStatus = ValueNotifier<UpdateCheckStatus?>(null);
@@ -348,6 +353,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
           await widget.ledger.imported(receipt.attachment.digest);
       if (!mounted) return;
       final form = BillEditor(
+        voiceEntry: _voiceEntry,
         ledger: widget.ledger,
         expense: expense,
         spentOn: page == 1 ? selected : null,
@@ -393,10 +399,20 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   Future<void> enterManually({
     required bool expense,
     bool fromSheet = true,
+    bool recordFirst = false,
   }) async {
+    final proposal = recordFirst
+        ? await _voiceEntry!.open(context, context.personal, expense)
+        : null;
+    if (!mounted || (recordFirst && proposal == null)) return;
     final editor = editorRoute<DateTime>(
       context,
-      BillEditor(ledger: widget.ledger, expense: expense),
+      BillEditor(
+        ledger: widget.ledger,
+        expense: expense,
+        voiceEntry: _voiceEntry,
+        initialVoiceDraft: proposal,
+      ),
     );
     if (fromSheet) {
       await Navigator.of(context)
@@ -993,6 +1009,15 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                 manageSchedule: busy ? null : manageSchedule,
                                 history: () => selectPage(5),
                                 addExpense: expense,
+                                recordExpenses: _voiceEntry == null
+                                    ? null
+                                    : () => perform(
+                                        () => enterManually(
+                                          expense: true,
+                                          fromSheet: false,
+                                          recordFirst: true,
+                                        ),
+                                      ),
                               ),
                               1 => ExpenseCalendar(
                                 selected: calendar?.date ?? selected,

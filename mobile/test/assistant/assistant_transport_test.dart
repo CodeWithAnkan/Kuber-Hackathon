@@ -10,8 +10,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kuberai_mobile/assistant/assistant_config.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_transport.dart';
+import 'package:kuberai_mobile/assistant/insights.dart';
+import 'package:kuberai_mobile/assistant/dictation.dart';
 
 class _Fake implements AssistantTransport {
+  @override
+  Future<VoiceProposal> dictate(
+    VoiceClip clip,
+    String language, {
+    required bool expense,
+  }) => throw UnimplementedError();
+  @override
+  Future<Assessment> assess(
+    FinancialSnapshot snapshot, {
+    String language = 'en-IN',
+  }) => throw UnimplementedError();
+  @override
+  Future<InsightTopic?> intent(String question, String language) async =>
+      InsightTopic.budget;
+  @override
+  Future<String> discuss(
+    Assessment result,
+    String language, {
+    String? question,
+  }) async => 'Review optional expenses.';
   @override
   Future<String> translate(String text, String source, String target) async =>
       text;

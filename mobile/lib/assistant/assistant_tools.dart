@@ -24,6 +24,7 @@ const discretionaryCategories = {
   'subscription',
 };
 const maxPaise = 999999999999;
+const maxExpenseItems = 10;
 const maxToolRounds = 3,
     maxToolCalls = 5,
     maxMessages = 16,
@@ -165,7 +166,7 @@ ToolArguments validateTool(AssistantToolCall call, DateTime today) {
           date.compareTo(day(today)) > 0 ||
           items is! List ||
           items.isEmpty ||
-          items.length > 10)
+          items.length > maxExpenseItems)
         _invalid();
       month(date.substring(0, 7));
       final parsed = DateTime.tryParse(date);

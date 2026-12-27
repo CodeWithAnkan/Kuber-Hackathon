@@ -22,6 +22,7 @@ class Dashboard extends StatefulWidget {
     required this.manageSchedule,
     required this.history,
     required this.addExpense,
+    this.recordExpenses,
   });
   final double topInset;
   final LedgerMonth summary;
@@ -32,6 +33,7 @@ class Dashboard extends StatefulWidget {
   final ExpenseAction expenseAction;
   final ScheduleHandler? manageSchedule;
   final VoidCallback history, addExpense;
+  final VoidCallback? recordExpenses;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -237,6 +239,14 @@ class _DashboardState extends State<Dashboard>
             ),
           ),
         ),
+        if (widget.recordExpenses != null) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: widget.recordExpenses,
+            icon: const Icon(Icons.mic),
+            label: Text(context.personal.tr('recordExpenses')),
+          ),
+        ],
         const SizedBox(height: 24),
         HomeFilterBar(
           choices,
