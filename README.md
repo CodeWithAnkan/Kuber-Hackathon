@@ -8,7 +8,7 @@
 [![Development](https://img.shields.io/badge/Status-Actively%20Building-blue)](https://github.com/CodeWithAnkan/Kuber-Hackathon/commits/main/)
 [![Android](https://img.shields.io/badge/Android-v0.5.0-3DDC84)](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.5.0)
 [![Languages](https://img.shields.io/badge/Languages-11-orange)](#your-money-in-your-language)
-[![Sarvam](https://img.shields.io/badge/Sarvam%20AI-4%20integrations-5B42B9)](#powered-by-sarvam-ai)
+[![Sarvam](https://img.shields.io/badge/Sarvam%20AI-6%20integrations-5B42B9)](#powered-by-sarvam-ai)
 
 
 > **Knowing where your money went is not the same as knowing how to save more of it.**
@@ -26,7 +26,7 @@ Built for the **Save More Money** track of the [Sarvam AI Year-End Hackathon](ht
 [**Download Android APK (v0.5.0)**](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.5.0/kuber-signed.apk) · [Release notes](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.5.0) · [Gateway status](https://kuber-assistant-gateway.onrender.com/healthz) · [Try Kuber](#try-kuber)
 
 
-| 4 Sarvam AI products | 10 Indian languages + English | 8 financial tools | 462 reported automated checks |
+| 6 Sarvam AI products | 10 Indian languages + English | 8 financial tools | 502 reported automated checks |
 | :---: | :---: | :---: | :---: |
 
 ## The problem
@@ -99,6 +99,30 @@ The Personal ledger works offline. AI features require internet access and use a
 Use the microphone for speech input and **Listen** to hear a response. Transcripts can be edited before sending, and no financial write occurs merely because the assistant has recognized a purchase.
 
 
+### New in the 0.5.1 source build
+
+Prism and Dictate require the updated gateway and Android build `0.5.1+14`. The published download above is v0.5.0.
+
+### Record one or more expenses
+
+In an AI-enabled build, choose **Personal Home → Record Expenses** below the totals. Activate Kuber AI first if prompted. The shortcut opens **Smart Voice Entry**. Recording starts only after you choose **Record** and grant microphone access. Say the shop, amount and date for each purchase. **Stop** or the 25-second limit sends the clip to Dictate. Cancel before submission to discard it.
+
+Review the transcript and each draft. You can correct individual merchants, dates, categories and amounts, or remove a purchase. Only **Save expense** or **Save expenses** writes to the Personal ledger, with an extra review for similar purchases. Blank expense and bill forms still offer **Smart Voice Entry**. The chat microphone is for transcribing a message.
+
+### Financial Insights
+
+Open **Financial Insights** from Kuber AI. Choose a topic or use **Send · 105B** to match a question to one. To take a general question to the regular assistant, choose **Open question in chat** when the chat composer is empty. Check the masked text and tap Send there. Opening the draft makes no request.
+
+| Check | What you need |
+| --- | --- |
+| Budget or category | A monthly budget or a limit for the selected category. Spending comes from the ledger. |
+| Spending trend | Spending in both previous completed months. |
+| All unpaid bills | An outstanding bill or recurring commitment. |
+| Purchase price | A monthly budget and a positive purchase price. An empty optional reserve means ₹0. The result compares spending with the budget and cannot establish a bank balance. |
+| Potential savings | A positive total goal and a positive whole number of months. The monthly target rounds up to the nearest paisa. Comparing cuts requires eligible past spending. |
+
+**Review** calculates locally. **Allow once · Prism** shares the reviewed summary. **Discuss with AI** requests a separate explanation. If the service declines a valid summary, the preview remains available until it expires or becomes stale.
+
 ### Demo and screenshots
 
 
@@ -147,7 +171,7 @@ See the [local savings calculator](mobile/lib/assistant/savings_calculator.dart)
 ## Powered by Sarvam AI
 
 
-Sarvam is central to Kuber's financial interaction, not an incidental integration. Four Sarvam products support complementary parts of the workflow; Kuber keeps sensitive ledger access, verification and writes under local control.
+Six Sarvam products support conversation, voice entry and financial assessments. Kuber keeps ledger access, verification and writes on the phone.
 
 
 | Sarvam product | What it enables in Kuber | Implementation |
@@ -156,6 +180,8 @@ Sarvam is central to Kuber's financial interaction, not an incidental integratio
 | **Saaras v4** (`saaras:v4`) | Turn spoken purchases and financial questions into editable text, including multilingual speech. | [Transcription route](proxy/src/routes/transcribe.ts) · [Voice controller](mobile/lib/assistant/assistant_voice.dart) |
 | **Bulbul v4 Flash** (`bulbul:v4-flash`) | Read selected financial explanations and confirmations aloud in the response language. | [Speech route](proxy/src/routes/speak.ts) · [Voice service](proxy/src/services/bulbul.ts) |
 | **Mayura v1** (`mayura:v1`) | Assist with eligible mixed-language or Romanized questions and localize eligible plain-language explanations. | [Translation route](proxy/src/routes/translate.ts) · [Controller](mobile/lib/assistant/assistant_controller.dart) |
+| **Prism** (`sarvam-prism`) | Assess a reviewed summary, flag financial pressure and select a feasible action. Ask 105B to explain the result. | [Assessment route](proxy/src/routes/insights.ts) · [Local calculations](mobile/lib/assistant/insights.dart) |
+| **Dictate** (`dictate-v1-2026-11-04`) | Turn one recording into up to ten independent expense drafts or one unpaid bill. | [Dictate route](proxy/src/routes/dictate.ts) · [Draft validation](mobile/lib/assistant/dictation.dart) |
 
 
 ### A practical voice-to-ledger journey
@@ -195,10 +221,14 @@ flowchart TD
 
     L -->|Discard| N["No financial write"]
 
+    R["Record Expenses"] --> T["Dictate with audio consent"]
+    T --> U["Check each amount, merchant and date"]
+    U --> L
+
 ```
 
 
-The app uses local recognition or calculation when it can answer safely without a paid request. Not every interaction requires all four models. Mayura never replaces authoritative financial figures, dates or structured tool payloads. This design reduces unnecessary requests and makes important financial operations independently verifiable.
+The app uses local recognition or calculation when it can answer safely without a paid request. Mayura never replaces authoritative financial figures, dates or structured tool payloads. This design reduces unnecessary requests and makes important financial operations independently verifiable.
 
 
 ## Your money, in your language
@@ -222,7 +252,7 @@ Kuber supports **10 Indian languages plus English**, across the assistant and lo
 | English | `en-IN` |
 
 
-Speech language detection and reply language may be selected independently. Localized resources cover essential Personal and assistant screens, amounts, validation messages, dates, categories and accessible labels. Flutter uses `or-IN` for its Odia locale while retaining `od-IN` for Sarvam requests.
+Speech language detection and reply language may be selected independently. Localized resources cover essential Personal and assistant screens, amounts, validation messages, dates, categories and accessible labels. Flutter uses `or_IN` for Odia. The gateway accepts `od-IN` and converts it to `or-IN` for Dictate.
 
 
 All eleven languages have automated coverage, with live synthetic budget-tool routing and voice round-trip evidence across all eleven. Translation has targeted live probes and mocked locale coverage, not exhaustive live validation for every language pair.
@@ -274,6 +304,9 @@ flowchart LR
 
     P --> TR["Mayura v1"]
 
+    P --> PR["Prism"]
+    P --> DI["Dictate"]
+
 ```
 
 
@@ -320,6 +353,10 @@ Tool drafts and financial reads cannot directly modify the ledger. Explicit conf
 | `POST /api/v1/transcribe` | Transcribe validated mono PCM WAV audio, up to 25 seconds |
 | `POST /api/v1/speak` | Synthesize selected text, up to 1,000 characters |
 | `POST /api/v1/translate` | Translate eligible plain text, up to 1,000 characters |
+| `POST /api/v1/insights/intent` | Match a masked question and language to an assessment topic |
+| `POST /api/v1/insights/assess` | Assess an approved local snapshot with Prism |
+| `POST /api/v1/insights/discuss` | Explain a validated assessment or answer a follow-up with 105B |
+| `POST /api/v1/dictate` | Prepare editable expense or bill drafts from a WAV recording up to 25 seconds |
 | `POST /api/v1/revoke` | Revoke a session |
 
 
@@ -340,6 +377,8 @@ Financial information is personal. Kuber is designed around keeping the ledger o
 - Session credentials are held in secure local storage, renewed on demand and revocable. Each bearer lasts 15 minutes.
 
 - The gateway requests only the financial summaries needed for the current turn, after separate approval where required. Raw ledger rows and private bill details are kept out of those requests.
+
+- Sarvam may retain submitted audio, questions and summaries and use them for training. Review the disclosure before sharing.
 
 - Sensitive text is masked; the app asks the user to review when masking changes their message.
 
@@ -387,6 +426,16 @@ flutter run -d DEVICE_ID --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PR
 Replace `DEVICE_ID` with the identifier listed by `flutter devices`. The flags enable the assistant entry point; the user still needs to opt in.
 
 
+### Build the universal Android APK
+
+From `mobile/`, use the standard Flutter entry point and the hosted gateway for the distribution build. The app takes its version and build number from `pubspec.yaml`. Configure Android signing first.
+
+```sh
+flutter build apk --release --no-pub --target=lib/main.dart --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://kuber-assistant-gateway.onrender.com --dart-define=UPDATE_CHECK_URL=https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/latest.json
+```
+
+The universal APK is written to `build/app/outputs/flutter-apk/app-release.apk`. The separate phone test below uses a local HTTPS gateway.
+
 ### Run the gateway
 
 
@@ -415,22 +464,56 @@ Deploy the matching gateway using an HTTPS host; the mobile configuration valida
 See [proxy documentation](proxy/README.md) for gateway details.
 
 
+The gateway defaults to 50 Prism assessments and 20 Dictate attempts per UTC day. Set `DAILY_PRISM_LIMIT` and `DAILY_DICTATE_LIMIT` to adjust these caps. Intent and discussion use the chat allowance. Global and installation limits also apply.
+
+### Test the full AI flow on your phone before deploying
+
+Use the signed local test APK in `mobile/build/phone-test/app-local.apk` with the gateway running on your computer. The phone reaches it over HTTPS through Android Debug Bridge. **Get Started** creates the usual anonymous installation session. The local test APK includes the public certificate for this computer's gateway.
+
+Run `npm --prefix proxy run build` from the repository root, followed by `node proxy/phone-test.mjs prepare`. Preparation needs a JDK `keytool` on PATH and writes a 30-day certificate and its private files under the ignored `proxy/build/phone-test/` directory.
+
+After installing Flutter dependencies, from `mobile/`, build with the public certificate and the test entry point. This command overwrites the usual release output. Copy the test APK separately and rebuild from `lib/main.dart` with the hosted gateway for distribution.
+
+```powershell
+$cert = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path '../proxy/build/phone-test/gateway.pem')))
+flutter build apk --release --no-pub --target=tool/phone_test.dart --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://127.0.0.1:8443 "--dart-define=KUBER_PHONE_TEST_CERT=$cert"
+New-Item -ItemType Directory -Force build/phone-test
+Copy-Item build/app/outputs/flutter-apk/app-release.apk build/phone-test/app-local.apk
+```
+
+From the repository root, start the gateway with your existing server key in `proxy/.env`. The live command enables up to 24 Sarvam provider attempts for this local process. Use a test ledger and synthetic audio.
+
+```powershell
+node --env-file=proxy/.env proxy/phone-test.mjs live
+```
+
+In another terminal, connect the phone with Android debugging enabled. Run these commands. If you have several devices connected, choose the target using `adb -s DEVICE_ID`.
+
+```powershell
+adb reverse tcp:8443 tcp:8443
+adb install -r mobile/build/phone-test/app-local.apk
+```
+
+Open Kuber and activate AI from Personal Home. Add a test budget and spending, then check **Financial Insights → Budget → Review → Allow once · Prism → Discuss with AI**. Try a category with a limit and a purchase with a price. From **Record Expenses**, say two synthetic purchases with different shops and dates. Check the drafts, edit one, save and verify both in the ledger. The chat composer, microphone and **Listen** also use this local gateway. To check Mayura, send a mixed-language question that triggers the optional translation hint.
+
+Stop the gateway with Ctrl+C after testing. This local process uses in-memory limits which reset on restart. Use `node proxy/phone-test.mjs serve` to verify the connection with provider calls disabled.
+
 ## Verification
 
 
-**Reported local verification as of 26 December 2026:**
+**Reported local verification as of 27 December 2026:**
 
 
 | Verification | Result |
 | --- | --- |
-| Flutter regression tests, including localization polish | 358 passed |
-| Gateway automated tests | 81 passed |
+| Flutter regression tests, including localization polish | 384 passed |
+| Gateway automated tests | 95 passed |
 | Offline release automation checks | 23 passed |
-| **Total automated checks** | **462 passed** |
+| **Total automated checks** | **502 passed** |
 | Flutter static analysis | Passed |
 | TypeScript typecheck and gateway build | Passed |
-| Android release compilation | Passed |
-| Signed APK v0.5.0, build 13 | Built and installed on the developer's Android device |
+| Android source version | 0.5.1, build 14 |
+| Signed local phone test, build 13 | Developer verified the AI workflow against the local gateway before the version bump |
 | GitHub public manifest and signed APK | Download and integrity checks passed |
 
 
@@ -488,6 +571,7 @@ To run offline release checks on Windows, from the root:
 | Onboarding, voice lifecycle and interactive cards | [Assistant screen tests](mobile/test/assistant/assistant_screen_test.dart) · [Voice tests](mobile/test/assistant/assistant_voice_test.dart) |
 | Multilingual UI, categories, localized numbers and narrow layouts | [Essential localization](mobile/test/assistant/essential_localization_test.dart) · [Localization polish](mobile/test/assistant/localization_polish_test.dart) |
 | Authentication, quota limits, malformed input and translation | [Gateway tests](proxy/test/) |
+| Financial assessments, conditional inputs and voice draft confirmation | [Insights tests](mobile/test/assistant/insights_test.dart) · [Dictate tests](mobile/test/assistant/dictation_test.dart) · [Gateway checks](proxy/test/insights.test.ts) |
 | Release manifest and signature validation | [Release checks](scripts/Test-KuberRelease.ps1) · [Release script](scripts/Publish-KuberRelease.ps1) |
 
 
@@ -518,7 +602,8 @@ This project is under active development. The APK is an available testing milest
 | --- | --- | --- |
 | 25 December | Completed | Secure gateway, authenticated Sarvam 105B and Saaras, initial financial contracts and live synthetic checks; AI frontend and speech work started. |
 | 26 December | Completed testing milestone | Anonymous activation, local history, financial consent and dispatch, voice integration, fourth Sarvam product (Mayura), ten Indian languages plus English, editable/confirmable expense drafts, localized UI and signed v0.5.0 APK. |
-| 27–29 December | Planned | Continue physical-device testing, multilingual evaluation, financial edge-case improvements, UI refinements, demo preparation and final submission documentation. |
+| 27 December | Tested locally | Financial Insights with Prism, follow-up questions with 105B and editable Dictate proposals in eleven languages. The developer completed a local Android walkthrough. |
+| 28–29 December | Planned | Continue physical-device testing, multilingual evaluation, financial edge-case improvements, UI refinements, demo preparation and final submission documentation. |
 
 
 [View development commits](https://github.com/CodeWithAnkan/Kuber-Hackathon/commits/main/) · [View published releases](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases)
@@ -547,13 +632,15 @@ The following sections make the project's evidence easy to find without requirin
 | Project-score area | Where to evaluate Kuber |
 | --- | --- |
 | Working end-to-end experience | [Install and try the APK](#try-kuber), [voice-to-ledger workflow](#a-practical-voice-to-ledger-journey), [verification](#verification) |
-| Meaningful Sarvam integration | [Four products and source implementations](#powered-by-sarvam-ai), [live provider evidence](#day-1-provider-checks) |
+| Meaningful Sarvam integration | [Six products and source implementations](#powered-by-sarvam-ai), [live provider evidence](#day-1-provider-checks) |
 | Real-world usefulness | [The problem](#the-problem), [savings example](#from-spending-to-saving), [financial tools](#financial-tools) |
 | Original approach | [What makes Kuber different](#what-makes-kuber-different), [language accessibility](#your-money-in-your-language), [privacy and accuracy](#privacy-accuracy-and-user-control) |
 | User experience and polish | [Installation](#try-kuber), [locale verification](#language-verification), [developer setup](#developer-setup), [release verification](#current-android-release) |
 
 
 ## Language verification
+
+Synthetic live checks through a local gateway covered Prism assessments, 105B explanations and Dictate in all eleven languages. Voice tests checked independent amounts, dates and merchants. Tamil and Kannada required rephrasing for some bulk entries, and a Punjabi bill needed clearer future wording. Users can correct recognized details before saving. The phone keeps financial amounts in integer paise and translates eligible plain-language explanations separately.
 
 
 Reported synthetic and local verification: **L** = local automated checks, **M** = mocked HTTP, **S** = prior live synthetic check, **P** = earlier synthetic voice or translation check. No cell establishes comprehensive physical-device acceptance.
@@ -897,5 +984,3 @@ These checks used synthetic inputs on 25 December 2026, when the Render build st
 
 
 See the [session tests](proxy/test/auth.test.ts) and [gateway security tests](proxy/test/security.test.ts) for offline checks.
-
-
