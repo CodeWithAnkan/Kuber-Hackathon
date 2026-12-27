@@ -12,7 +12,7 @@
   <a href="https://www.sarvam.ai/year-end-hackathon"><img src="https://img.shields.io/badge/Sarvam%20AI%20Year--End%20Hackathon-Save%20More%20Money-6945b8" alt="Sarvam AI Year-End Hackathon"/></a>
   <img src="https://img.shields.io/badge/Android-v0.5.1-3DDC84" alt="Android v0.5.1"/>
   <img src="https://img.shields.io/badge/Languages-11-orange" alt="11 languages"/>
-  <img src="https://img.shields.io/badge/Sarvam%20AI-6%20integrations-5B42B9" alt="Six Sarvam integrations"/>
+  <img src="https://img.shields.io/badge/Sarvam%20AI-8%20integrations-5B42B9" alt="Eight Sarvam integrations in source"/>
 </p>
 
 > **Tracking tells you where your money went. Kuber helps you decide what to do next.**
@@ -72,6 +72,13 @@ Chat naturally with Kuber using text or voice. Ask follow-up questions, explore 
 
 Kuber supports **English and ten Indian languages** across its multilingual assistant experience.
 
+### 4. Review a receipt or compare savings strategies
+
+The current source adds two workflows under **Personal AI → Financial Insights**. Both require the matching gateway and enabled quotas. The download above points to the earlier v0.5.1 release.
+
+- **Smart document capture** lets you review a camera photo, a gallery image or the first page of a PDF before upload. Check the extracted fields and confidence warnings, choose expense or bill, then edit and confirm. Only the reviewed total enters the ledger. Refunds and transfers flagged during review are blocked.
+- **Potential savings → Deep financial analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
+
 ## See how Kuber works
 
 ### 1. AI architecture
@@ -111,6 +118,8 @@ flowchart LR
         TRANS["Mayura v1 · Translation"]
         PRISM["Prism · Financial assessment"]
         DICTATE["Dictate · Structured expense drafts"]
+        DOC["Document AI · Receipt and invoice fields"]
+        SPECIALIST["Token Factory · Savings options"]
     end
 
     ROUTER --> CHAT
@@ -119,6 +128,10 @@ flowchart LR
     ROUTER --> TRANS
     ROUTER --> PRISM
     ROUTER --> DICTATE
+    ROUTER --> DOC
+    ROUTER --> SPECIALIST
+    DOC -->|"Fields for review"| AC
+    SPECIALIST -->|"Candidates for local validation"| AC
 
     CHAT -->|"Validated answer / tool request"| AC
     PRISM -->|"Assessment result"| AC
@@ -178,9 +191,7 @@ flowchart TD
     ATOMIC --> RECEIPT["Show saved confirmation"]
 ```
 
-## Six Sarvam AI integrations
-
-Sarvam is central to Kuber's experience — not a single chatbot call added to an expense tracker. Six products contribute distinct capabilities across understanding, assessment, translation and voice.
+## Eight Sarvam AI integrations
 
 | Sarvam product | Role in Kuber |
 |---|---|
@@ -190,6 +201,8 @@ Sarvam is central to Kuber's experience — not a single chatbot call added to a
 | **Mayura v1** | Supports eligible translation and mixed-language experiences. |
 | **Sarvam Prism** | Assesses approved financial summaries and helps surface financial pressure and possible actions. |
 | **Sarvam Dictate** | Converts a voice recording into structured, editable expense or bill drafts. |
+| **Document AI** | Extracts receipt and invoice details for review before saving. |
+| **Token Factory** | Runs a server-selected specialist model to propose two savings strategies. |
 
 ### Eleven supported languages
 
@@ -258,19 +271,18 @@ Use synthetic data for demonstrations. Do not enter real account credentials or 
 
 ## Verification
 
-Reported local verification for the v0.5.1 implementation:
+Local checks for the current source used synthetic data.
 
 | Check | Result |
 |---|---:|
-| Flutter regression tests | **384 passed** |
-| Gateway automated tests | **95 passed** |
+| Flutter regression tests | **393 passed** |
+| Gateway automated tests | **102 passed** |
 | Flutter static analysis | Passed |
 | TypeScript typecheck and gateway build | Passed |
 | Multilingual narrow-screen checks | **11/11 passed** |
-| Android release APK | Built and signature verified |
-| Android version | `0.5.1+14` |
+| Published Android baseline | `0.5.1+14` |
 
-Live provider testing reported 224 successful synthetic requests across Sarvam services during implementation. These are engineering checks, not a claim that every language, accent or real-world financial scenario has been exhaustively validated. Physical-device microphone quality and native-speaker review remain areas for continued evaluation.
+Live checks through the local gateway covered four synthetic documents and three savings scenarios. The app blocked a refund and an internal transfer. Prism and 105B responses passed automated checks across eleven languages. Physical Android verification of the new workflows, native-speaker review and verification on the deployed gateway remain pending.
 
 ## Project evaluation
 
@@ -279,7 +291,7 @@ Kuber is designed to demonstrate the five dimensions of the hackathon judging ru
 | Judging dimension | What Kuber demonstrates |
 |---|---|
 | **Does it work?** | A usable end-to-end flow: financial question → reviewed context → AI guidance, and voice recording → editable drafts → confirmed local save. |
-| **Sarvam depth** | Six Sarvam products with distinct roles across chat, transcription, speech, translation, assessment and structured voice entry. |
+| **Sarvam depth** | Eight Sarvam products cover chat, transcription, speech, translation, assessment, voice entry, document extraction and savings analysis. |
 | **Usefulness** | Practical budgeting, savings planning, category insights, bill awareness and faster expense logging for everyday users. |
 | **Originality** | A local-first financial assistant combining deterministic money calculations, multilingual AI and consent-based voice-to-ledger workflows. |
 | **Polish** | A focused Android experience, eleven-language support, editable drafts, clear consent and reproducible verification evidence. |
@@ -319,6 +331,8 @@ npm run build
 npm start
 ```
 
+The new routes default to zero daily attempts. Set approved positive server limits for `DAILY_DOCUMENT_LIMIT`, `DAILY_DOCUMENT_READ_LIMIT` and `DAILY_ANALYSIS_LIMIT` before use. Document status checks and result retrieval each consume a read. The specialist defaults to `glm5.3-flash` through `ANALYSIS_MODEL`.
+
 Configure the required environment variables using [`proxy/.env.example`](proxy/.env.example). Keep Sarvam and Redis credentials private; never commit real secrets. See [`proxy/README.md`](proxy/README.md) for deployment and API details.
 
 ## Project
@@ -332,7 +346,7 @@ Configure the required environment variables using [`proxy/.env.example`](proxy/
 ### Team
 
 - **Ankan Chatterjee** — Gateway and backend, financial logic, Sarvam integrations, localization, security and release engineering.
-- **Ayush** — Assistant experience and mobile UI integration, consent previews, result cards, voice interaction and conversation experience.
+- **Ayush** — Assistant UI, consent previews, conversation and voice interaction, Smart Document Capture and Deep Financial Analysis across Flutter and the gateway.
 
 ---
 

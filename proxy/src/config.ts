@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 export const models = {
+  documents: null,
+  documentRead: null,
+  analysis: "glm5.3-flash",
   assess: "sarvam-prism",
   dictate: "dictate-v1-2026-11-04",
   translate: "mayura:v1",
@@ -31,6 +34,10 @@ const configuration = z.object({
   DAILY_CHAT_LIMIT: count,
   DAILY_STT_LIMIT: count,
   DAILY_TTS_LIMIT: count,
+  DAILY_DOCUMENT_LIMIT: count.default(0),
+  DAILY_DOCUMENT_READ_LIMIT: count.default(0),
+  DAILY_ANALYSIS_LIMIT: count.default(0),
+  ANALYSIS_MODEL: z.enum(["glm5.3-flash", "glm5.3"]).default("glm5.3-flash"),
   DAILY_PRISM_LIMIT: count.default(50),
   DAILY_DICTATE_LIMIT: count.default(20),
 });
@@ -53,7 +60,11 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     deviceLimit: data.DAILY_DEVICE_LIMIT,
     globalLimit: data.DAILY_GLOBAL_LIMIT,
     quota: url && token ? { url: new URL(url).origin, token } : undefined,
+    analysisModel: data.ANALYSIS_MODEL,
     daily: {
+      documents: data.DAILY_DOCUMENT_LIMIT,
+      documentRead: data.DAILY_DOCUMENT_READ_LIMIT,
+      analysis: data.DAILY_ANALYSIS_LIMIT,
       assess: data.DAILY_PRISM_LIMIT,
       dictate: data.DAILY_DICTATE_LIMIT,
       translate: data.DAILY_TRANSLATE_LIMIT,

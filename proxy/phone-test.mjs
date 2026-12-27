@@ -66,7 +66,7 @@ if (command === "prepare") {
     import("./dist/src/server.js"),
   ]);
   const live = command === "live";
-  // Keep test quotas in this process. Load only the Sarvam key from .env.
+  // Keep test quotas in this process and require explicit feature budgets.
   const config = readConfig({
     SARVAM_API_KEY: live ? process.env.SARVAM_API_KEY : "disabled",
     DAILY_DEVICE_LIMIT: "24",
@@ -77,6 +77,10 @@ if (command === "prepare") {
     DAILY_TRANSLATE_LIMIT: "3",
     DAILY_PRISM_LIMIT: "4",
     DAILY_DICTATE_LIMIT: "4",
+    DAILY_DOCUMENT_LIMIT: live ? process.env.DAILY_DOCUMENT_LIMIT : "0",
+    DAILY_DOCUMENT_READ_LIMIT: live ? process.env.DAILY_DOCUMENT_READ_LIMIT : "0",
+    DAILY_ANALYSIS_LIMIT: live ? process.env.DAILY_ANALYSIS_LIMIT : "0",
+    ANALYSIS_MODEL: process.env.ANALYSIS_MODEL,
   });
   const app = createApp(config, {
     send: live

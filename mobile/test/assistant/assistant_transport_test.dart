@@ -12,8 +12,23 @@ import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_transport.dart';
 import 'package:kuberai_mobile/assistant/insights.dart';
 import 'package:kuberai_mobile/assistant/dictation.dart';
+import 'package:kuberai_mobile/assistant/deep_analysis.dart';
 
 class _Fake implements AssistantTransport {
+  @override
+  String get documentKey => 'test';
+  @override
+  Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime) =>
+      throw UnimplementedError();
+  @override
+  Future<Map<String, dynamic>> readDocument(
+    String id, {
+    bool results = false,
+  }) => throw UnimplementedError();
+  @override
+  Future<List<Map<String, dynamic>>> analyseSavings(
+    DeepAnalysisReview review,
+  ) => throw UnimplementedError();
   @override
   Future<VoiceProposal> dictate(
     VoiceClip clip,

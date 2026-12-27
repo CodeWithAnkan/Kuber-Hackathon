@@ -133,7 +133,11 @@ final class AssistantDevice {
         : Future.value(true);
     _session = null;
     await _serialize(() async {
-      await Future.wait([_credentials.clear(), history.clear()]);
+      await Future.wait([
+        _credentials.clear(),
+        history.clear(),
+        _storage.delete(key: _raw.documentKey),
+      ]);
     });
     return pending;
   }

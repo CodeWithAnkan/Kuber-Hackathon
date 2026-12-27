@@ -39,7 +39,17 @@ test("bounded defaults, explicit disable, missing global and invalid settings", 
 
 test("one device cap across operations and separate aggregate cap", () => {
   const limits = new Limits(
-    { chat: 5, transcribe: 5, speak: 5, translate: 5, assess: 5, dictate: 5 },
+    {
+      chat: 5,
+      transcribe: 5,
+      speak: 5,
+      translate: 5,
+      assess: 5,
+      dictate: 5,
+      documents: 0,
+      documentRead: 0,
+      analysis: 0,
+    },
     () => 0,
     undefined,
     2,
@@ -129,7 +139,17 @@ test("authentication precedes route, errors contain no exception text", async ()
 test("two concurrent requests, token window, global daily cap and rollover", () => {
   let time = 0;
   const limits = new Limits(
-    { chat: 1, transcribe: 2, speak: 1, translate: 1, assess: 1, dictate: 1 },
+    {
+      chat: 1,
+      transcribe: 2,
+      speak: 1,
+      translate: 1,
+      assess: 1,
+      dictate: 1,
+      documents: 0,
+      documentRead: 0,
+      analysis: 0,
+    },
     () => time,
   );
   const release = limits.enter("a", "speak");
