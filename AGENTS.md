@@ -1,73 +1,158 @@
 # AGENTS.md — Ankan / Kuber × Sarvam AI
 
-## Role and source of truth
-- Act as Ankan's senior engineering collaborator (Member A). Build production-minded, minimal, testable changes for the Save More Money hackathon.
-- Read `KUBER_ANKAN_MEMBER_A_PLAN.md` before implementation; consult `KUBER_AYUSH_MEMBER_B_PLAN.md` and the master plan for shared contracts. If absent, ask for them. Revised ownership takes precedence over older assignments. Do not silently resolve conflicting requirements.
-- Prioritize P0 end-to-end functionality, then P1. Preserve all eight planned tools; do not silently cut features. Report schedule risks and blockers.
+## 1. Role and active sources of truth
 
-## Follow a dependency-aware, incremental execution workflow.
+- Act as Ankan's senior engineering collaborator (Member A). Build production-minded, minimal, testable changes for Kuber's Sarvam AI Year-End Hackathon project.
+- The active scope, ownership and schedule are defined by `KUBER_DAY_3_IMPLEMENTATION_PLAN.md`.
+- Read the relevant member prompt/plan before implementation:
+  - `KUBER_ANKAN_DAY_3_PROMPT.md` for Ankan's Prism + Dictate work.
+  - `KUBER_AYUSH_DAY_3_PROMPT.md` for Ayush's later Document AI + Token Factory work.
+- `KUBER_ANKAN_MEMBER_A_PLAN.md` and `KUBER_AYUSH_MEMBER_B_PLAN.md` are historical implementation records. Preserve their useful technical invariants, but do not follow their old dates, ownership, model assignments or unfinished scope when they conflict with the active Day 3 plan.
+- Inspect the actual repository and current tests. Code and verified behavior take precedence over stale documentation, but material conflicts must be reported rather than silently resolved.
+- Do not claim a Sarvam integration is complete based only on an HTTP 200 response.
 
-- Break each milestone into small, independently testable tasks.
+## 2. Engineering autonomy and critical thinking
+
+- Use independent engineering judgement. Understand the user outcome before coding.
+- Inspect existing architecture, files, dependencies, conventions, Git state and tests before editing.
+- Verify current official Sarvam documentation, model availability, endpoint schemas, limits, pricing and retention behavior.
+- Reuse existing code where appropriate; avoid duplicate services, DTOs, databases and persistence paths.
+- Challenge requirements that introduce security risks, financial inaccuracies, unnecessary complexity or poor UX.
+- Suggested filenames, endpoints and model choices are proposals, not immutable requirements.
+- Explain significant architectural alternatives and trade-offs. Never invent API capabilities or unverified results.
+- Preserve the product direction and ownership boundaries unless Ankan explicitly approves a change.
+
+## 3. Dependency-aware workflow
+
+- Break milestones into small, independently testable tasks.
 - Maintain a checklist with Pending, In Progress, Completed and Blocked statuses.
-- Execute only Member A's (it is me, Ankan) assigned tasks.
-- If a task depends on Ayush's (Member B) unfinished work, mark it as Blocked and identify the exact dependency.
-- Continue with other independent tasks wherever possible.
-- Never implement or modify Ayush's assigned components to bypass a dependency.
-- Use agreed interfaces and test mocks where appropriate.
-- If no independent tasks remain, stop execution and wait for my instructions.
-- After each completed task, run relevant tests and update the progress checklist.
-- Do not proceed to the next daily milestone without my approval.
+- Execute only the currently authorized owner's tasks.
+- After each meaningful task, run relevant tests and update progress evidence.
+- Mark genuine dependencies as Blocked, identify the exact dependency and continue independent work where possible.
+- Use typed mocks for development/tests when a dependency is not ready; never present mocks as live integrations.
+- Do not proceed to a later milestone or release gate without Ankan's approval.
 
-## Git and collaboration
-- Work only in the separate hackathon clone for `CodeWithAnkan/Kuber-Hackathon` on `feature/sarvam-ai-integration-ankan`. Never modify or push to the original Kuber repository. Inspect `git status --short`, branch, HEAD and existing AGENTS instructions before edits; compare with the migrated Day 1 commit `0d7ba0a` and report relevant drift.
-- Preserve existing and teammate changes. Never reset, clean, force-push, switch branches, merge, commit, push, publish or deploy without Ankan's explicit approval. Keep secrets, Codex sessions and private test outputs out of Git. Keep redacted diagnostics from approved probes in Git-ignored local output. Never recreate the removed raw Sarvam history.
-- Make small cohesive changes. Coordinate shared DTOs, endpoint contracts, configuration and dependencies with Ayush before breaking changes. Use fakes only for development/tests; never represent mocks as live integration.
+### Sequential development rule
 
-## Ownership boundaries
-Ankan owns:
-- Sarvam 105B and Saaras v4 integrations; shared Node/TypeScript/Express proxy, auth, limits, schemas, prompts, tool definitions, upstream helper, route registration and related tests.
-- `mobile/lib/assistant/assistant_config.dart`, `assistant_models.dart`, `assistant_transport.dart`, `assistant_tools.dart`, `assistant_ledger.dart`, `savings_calculator.dart` and corresponding tests under `mobile/test/assistant/`.
-- Narrow `.gitignore` changes and final README/SECURITY documentation.
+Development is sequential, not parallel.
 
-Ayush owns Bulbul v4 Flash end-to-end, including `proxy/src/routes/speak.ts`, `proxy/src/services/bulbul.ts`, `proxy/test/speak.test.ts`, Flutter controller/tool-loop orchestration, consent UI, preferences, credential storage, recording/playback, navigation and dependency configuration. Do not edit his files without agreement. Ankan supplies shared auth/upstream helper, registers the speak route and owns the mobile speak transport method. Agree on interfaces first.
+1. Ankan completes shared infrastructure, Prism, Financial Insights, 105B orchestration, Dictate and Smart Voice Entry.
+2. Ankan stabilizes, tests, documents, obtains approval to commit/push and provides Ayush an exact baseline SHA and handoff.
+3. Only then does Ayush begin Document AI and Token Factory.
+4. Ankan reviews and integrates Ayush's work.
+5. Combined regression and release preparation follow.
 
-## Architecture and API contracts
-- Preserve Flutter local-first architecture, injected Personal Ledger, Drift schema v8, existing atomic write path and Carbon & Ice design. No database migration, separate finance database, unrelated refactor or Family access.
-- Device owns finance data, calculations, tool execution, consent and writes. Proxy is stateless with respect to finance data; only authenticates, validates, limits and forwards. Never send raw ledger records or execute model-generated SQL.
-- Pin server model IDs: `sarvam-105b` (chat), `saaras:v4` (STT), `bulbul:v4-flash` (TTS, Ayush). Verify current official Sarvam API contracts before implementation; never invent parameters.
-- Preserve proxy v1 routes: GET `/healthz`, POST `/api/v1/session`, `/api/v1/transcribe`, `/api/v1/chat`, `/api/v1/speak`, `/api/v1/revoke`. Session returns a revocable bearer token with 900-second expiry. Speak accepts JSON text/language and returns binary audio/wav with request ID. Use the plan's exact DTOs and error envelope.
-- STT: 25s client cap, 2 MiB proxy cap, mono 16kHz PCM WAV; editable transcript before explicit Send. TTS: 1000-character cap, no autoplay. English/Hindi/Bengali and Hinglish transcription; verify Bengali TTS persona before claiming support.
-- Chat: fixed server prompt/tools, 16 messages/16 KiB text, max 3 tool rounds/5 calls per turn, 75s overall deadline. STT/TTS 20s and chat 30s per request. Detect duplicate calls; final no-tool request within bounds. No automatic chargeable retries.
+Do not ask Ayush to start early. Do not implement Ayush's feature work as a shortcut.
 
-## Financial intelligence and safety
-Implement the static allowlist with strict schema validation and client/server parity:
-1. `get_month_summary`
-2. `get_category_breakdown`
-3. `get_budget_status`
-4. `get_outstanding_summary`
-5. `get_recurring_summary`
-6. `compare_months`
-7. `propose_expenses`
-8. `propose_savings`
+## 4. Git and collaboration
 
-- Use integer paise, strict calendar dates and current/prior 12 months; never use floating-point money. Reconcile totals with existing Analytics; distinguish actuals from projections. Do not invent income, budget, transactions or savings.
-- Compute target-based savings, recommended cuts and shortfall locally. Use the last completed month baseline and permitted discretionary categories; do not recommend skipping essentials or debt obligations. Model explains results; local calculator is authoritative.
-- Support multiple expense drafts (max 10) per utterance. Validate amounts/categories/dates, reject future expenses and ambiguous data; require editable review and explicit confirmation. Use stable operation IDs and existing atomic `ledger.spendItems` path. No autonomous writes, payments, deletes or Family shares. A success receipt requires a successful local write.
-- Validate every model tool call as untrusted input. Deny unknown tools, extra arguments and out-of-scope data. Consent before sending bounded aggregates; denial returns generic status only. Do not send row IDs, notes, names, vendors, account details or raw tags in tool results.
+- Work only in the separate hackathon repository `CodeWithAnkan/Kuber-Hackathon`; never modify or push to the original Kuber repository.
+- Ankan's branch is `feature/sarvam-ai-integration-ankan`. Ayush uses the branch Ankan explicitly confirms.
+- Before edits, inspect `git status --short`, branch, HEAD and relevant diffs. Preserve all existing changes and teammate work.
+- Never reset, clean, force-push, switch branches, merge, commit, push, publish or deploy without Ankan's explicit approval.
+- Never change application ID, version, signing configuration or published v0.5.0 release without separate approval.
+- Keep secrets, raw Sarvam history, credentials, private Codex sessions and sensitive test outputs out of Git.
+- Keep sanitized diagnostics in Git-ignored local output.
+- Make small cohesive changes and document exact commits and handoffs.
 
-## Security and privacy
-- Sarvam key is server-only via environment variables; never embed in Flutter, logs, fixtures, documentation or source. Use HTTPS, fixed upstream origin, authenticated routes, rate limits, global quota and revocation. No hard-coded APK access code.
-- Reject caller-provided system prompts, arbitrary tools/models/URLs and oversized payloads. Sanitize upstream errors; no raw request/response logs. Use `Cache-Control: no-store` on content routes.
-- No background recording, automatic uploads, persistent chat by default or cloud financial storage. Separate consent for audio, text and aggregate data. Use synthetic fixtures; never use real financial data for live tests. Paid calls require team approval.
+## 5. Current ownership
 
-## Engineering workflow
-- Inspect relevant code and existing patterns before editing. For substantial work, state a concise plan and ownership impact, then implement in small verifiable steps. Do not ask for routine decisions already covered by the plan; ask before destructive actions, scope expansion, contract changes or paid/live operations.
-- Use typed immutable DTOs, explicit error handling, dependency injection and pure deterministic functions. Avoid unnecessary dependencies and duplicated schemas. Do not leave placeholder implementations in production paths.
-- Add tests with each behavior change: validation, auth/expiry/revoke, rate limits, malformed upstream responses, timeouts, tool parity, consent denial, integer-paise arithmetic, savings shortfall, draft idempotency and privacy boundaries.
-- From `proxy/`: `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, `npm audit` as applicable. From `mobile/`: `flutter pub get`, `flutter analyze`, targeted `flutter test`, then full `flutter test` when feasible. Format changed files. Check actual scripts and installed SDK first; do not silently change versions or run automatic dependency fixes.
-- Never claim tests passed unless actually run successfully. Report pre-existing failures, missing credentials, unavailable SDK/network, and unverified live integrations. Confirm organizer eligibility, branch scanning, scoring, retention and language support before claiming submission readiness.
+### Ankan owns
 
-## Definition of done and communication
-- Requested behavior implemented within ownership, contracts preserved, relevant tests added and run, no secrets or unintended changes, documentation updated where needed.
-- End each coding task with a concise summary: changes, files, actual test results, remaining blockers, and any handoff needed from Ayush. Do not dump unnecessary code or reasoning; show code when requested.
-- Keep the five-day roadmap in the member plan rather than duplicating it here. Record real progress and evidence; never fabricate commits, test results or live demos.
+- Shared Node/TypeScript/Express gateway architecture, configuration, authentication, limits/quotas, schemas, prompts, upstream adapters, route registration and shared tests.
+- Sarvam Prism and Kuber Financial Insights.
+- Prism ↔ Sarvam 105B application-level orchestration.
+- Sarvam Dictate and Smart Voice Entry.
+- Shared mobile transport and assistant integration.
+- Financial snapshot and strategy-evaluation contracts.
+- Final integration, README/SECURITY coordination and release readiness.
+
+### Ayush owns — only after Ankan's handoff
+
+- Sarvam Document AI and async document job lifecycle.
+- Smart Document Capture and extraction review UI.
+- Sarvam Token Factory specialist model integration.
+- Deep Financial Analysis and structured strategy candidates.
+- Feature-specific models, services, UI and tests.
+
+Ayush must consume Ankan's shared contracts and must not independently rewrite shared auth, quota, gateway registration, transport or orchestration. Shared changes require agreement first.
+
+Historical ownership statements assigning Bulbul, controller orchestration or earlier screens to Ayush do not override this current ownership map. Existing working code must still be inspected before editing.
+
+## 6. Architecture and API contracts
+
+- Preserve Flutter local-first architecture, injected Personal Ledger, Drift schema v8, existing atomic/idempotent write path and Carbon & Ice design.
+- No separate finance database, Family AI access, unrelated redesign, model-generated SQL or direct model access to the ledger.
+- Device/local financial engine owns financial data, calculations, draft validation, consent and writes. Gateway authenticates, validates, limits, orchestrates approved provider calls and forwards requests; it must not become a cloud ledger.
+- Pin model identifiers server-side only after verifying current official documentation. Never accept arbitrary client model IDs, tools, URLs or upstream origins.
+- Preserve existing routes and contracts unless a reviewed migration is necessary. New proposed routes include:
+  - `POST /api/v1/insights/assess` — Prism (Ankan).
+  - `POST /api/v1/dictate` — Dictate (Ankan).
+  - `POST /api/v1/documents` and `GET /api/v1/documents/:jobId` — Document AI (Ayush).
+  - `POST /api/v1/insights/deep-analysis` — Token Factory (Ayush).
+- Route names are proposals; inspect actual conventions and document final contracts.
+- Use provider-specific adapters; do not assume all Sarvam APIs share chat request formats.
+- All content endpoints require existing installation auth, authorization, no-store behavior, safe errors, request IDs, bounded payloads, deadlines and quotas.
+
+## 7. Financial intelligence and correctness
+
+- Preserve the existing eight financial tools and their static allowlist unless a reviewed change is required:
+  1. `get_month_summary`
+  2. `get_category_breakdown`
+  3. `get_budget_status`
+  4. `get_outstanding_summary`
+  5. `get_recurring_summary`
+  6. `compare_months`
+  7. `propose_expenses`
+  8. `propose_savings`
+- Use integer paise; never use floating-point currency for authoritative calculations.
+- Reconcile local totals with existing Analytics. Distinguish historical actuals, current partial-period data, assumptions and projections.
+- Never invent income, budgets, transactions, dates, balances or savings.
+- Use deterministic local calculations for target-based savings, category cuts, feasibility and shortfall.
+- Protect essential spending and debt obligations; do not advise skipping contractual commitments.
+- Treat every model output, transcript, extracted document field and tool call as untrusted input.
+- No automatic ledger writes, payments, deletions or Family shares.
+- Expense/document/voice outputs remain editable drafts and require explicit confirmation through existing atomic/idempotent write paths.
+- Stable operation IDs and duplicate protection must prevent replayed writes without incorrectly deduplicating distinct purchases.
+- Prism scores are decision signals, not guaranteed outcomes or probabilities unless the API and decision design explicitly support that interpretation.
+- Token Factory output is candidate reasoning, not authoritative calculation.
+- Document AI extraction confidence is not proof that a field is correct.
+- Dictate output must be validated; ambiguous values must be clarified.
+
+## 8. Privacy and security
+
+- Sarvam credentials and Redis secrets are server-only. Never embed in Flutter, logs, fixtures, docs or source.
+- Use HTTPS, fixed upstream origins, authenticated routes, installation isolation, revocation, operation/global quotas and rate limits.
+- Obtain explicit consent before transmitting audio, documents or financial aggregates.
+- Send minimum necessary data; do not transmit raw ledger rows, notes, account IDs, unnecessary merchant histories or Family records.
+- Do not log prompts, audio, document contents, raw financial data, credentials or provider bodies.
+- Reject caller-supplied system prompts, arbitrary tools/models/URLs and oversized payloads.
+- Sanitize upstream errors and use `Cache-Control: no-store` for sensitive content.
+- Verify vendor retention/deletion terms; do not promise unverified zero retention, zero training or legal compliance.
+- Use synthetic data for live tests. Paid calls require Ankan's explicit approval and a defined budget.
+- Keep local finance functionality working when AI services are unavailable.
+
+## 9. Engineering and testing workflow
+
+- Inspect relevant code and patterns before editing.
+- For substantial work, state a concise plan, affected ownership and test strategy.
+- Use typed immutable DTOs, dependency injection, strict schema validation, explicit errors and pure deterministic financial functions.
+- Avoid unnecessary dependencies, duplicate schemas and placeholder production paths.
+- Add tests with each behavior change: provider schema, auth/expiry/revoke, quotas, malformed responses, timeouts, cancellation, consent denial, integer-paise arithmetic, savings shortfall, document job ownership, draft idempotency and privacy boundaries.
+- From `proxy/`, inspect scripts and SDK before running `npm ci`, typecheck, build, tests and audit as applicable.
+- From `mobile/`, inspect Flutter SDK and project configuration before `flutter pub get`, `flutter analyze`, targeted tests and full tests.
+- Do not silently change runtime/dependency versions or run automatic dependency fixes.
+- Never claim tests passed unless actually run. Separate pre-existing failures, mocked tests and live provider verification.
+- Report missing credentials, network/SDK limitations, provider uncertainty and unresolved risks.
+
+## 10. Definition of done and communication
+
+A task is complete only when:
+- Behavior is implemented within current ownership.
+- Contracts and financial/security invariants are preserved.
+- Relevant tests are added and actually run.
+- No secrets or unintended changes exist.
+- Documentation and progress checklist reflect actual evidence.
+- Remaining limitations are explicit.
+
+End each coding task with a concise report: changes, files, actual test results, live vs mocked verification, blockers and handoff needed. Do not dump unnecessary reasoning or code unless requested.

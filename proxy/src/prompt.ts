@@ -25,6 +25,10 @@ export function modelText(text: string) {
   });
 }
 
+export function replyLanguage(language: Language) {
+  return instructions[language].split(".")[0]!;
+}
+
 export function systemPrompt(today: string, language: Language, recaps = 0) {
   const previousMonth = new Date(Date.parse(today.slice(0, 7) + "-01") - 1)
     .toISOString()

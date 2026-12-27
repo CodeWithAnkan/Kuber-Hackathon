@@ -3,7 +3,9 @@ import { models, type Config, type Operation } from "./config.js";
 import type { Limits } from "./limits.js";
 import { GatewayError } from "./errors.js";
 
-const paths = {
+const paths: Record<Operation, string> = {
+  assess: "/v2/systemone",
+  dictate: "/v2/dictate",
   translate: "/translate",
   chat: "/v2/chat/completions",
   transcribe: "/speech-to-text",
@@ -104,7 +106,8 @@ export function bindUpstream(
           );
         }
         if (response.status === 402) throw new GatewayError("QUOTA_EXHAUSTED");
-        if (response.status === 504) throw new GatewayError("TIMEOUT");
+        if (response.status === 504 || response.status === 408)
+          throw new GatewayError("TIMEOUT");
         throw new GatewayError(
           response.status >= 500 ? "UNAVAILABLE" : "UPSTREAM_BAD_RESPONSE",
         );

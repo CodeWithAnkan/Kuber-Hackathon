@@ -8,6 +8,48 @@ The authenticated `POST /api/v1/translate` route pins [Mayura v1](https://docs.s
 
 Budget routing narrows the tool set for straightforward current-budget questions. Recognized compound and historical requests retain the full tool set. A narrow completed purchase can offer the expense tool with automatic selection. Forcing that nested schema failed in an earlier live probe. The gateway checks recap labels and values in all eleven locales. The phone independently renders verified amounts and local details.
 
+## Financial Insights and Smart Voice Entry
+
+Personal Home → **Record Expenses** and blank Personal forms use the same Dictate dialog and review editor. Only purchase and savings checks require typed financial amounts. Budget, category, comparison and bill checks use recorded aggregates. A blank purchase reserve is serialized as zero paise. Intent takes only a masked question and language. General questions can open in the existing chat composer with no automatic submission.
+
+To check a gateway before testing audio or summaries, POST an empty JSON object without authorization to each of `/api/v1/insights/intent`, `/api/v1/insights/assess`, `/api/v1/insights/discuss` and `/api/v1/dictate`. Expect HTTP 401 with `AUTH_REQUIRED` before body validation. HTTP 400 with `VALIDATION` can also come from the unknown-route handler. Check the configured origin and route registration before troubleshooting individual inputs. A successful chat request alone does not verify these routes.
+
+All four routes use the installation bearer, no-store response, request ID, installation and global quotas, fixed upstream and error envelope of the existing assistant. Each handler can call its provider once. The gateway processes snapshots, recordings and results in memory. [Sarvam retention](https://docs.sarvam.ai/api/platform/data-retention) can be indefinite if unset. The organisation has enabled model training. Submitted content may be used for training. Verify the effective workspace default, Model APIs override and coverage of Dictate and Prism separately from [organisation settings](https://docs.sarvam.ai/api/platform/organisations-and-workspaces).
+
+| POST under /api/v1 | Input | Response in addition to requestId | Daily allowance |
+| --- | --- | --- | --- |
+| insights/intent | language and question of at most 400 characters | A topic or `none` | DAILY_CHAT_LIMIT |
+| insights/assess | Version 1 snapshot | snapshotId, action, pressure and attention | DAILY_PRISM_LIMIT, default 50 |
+| insights/discuss | language, snapshot and assessment from the review | snapshotId and qualitative text | DAILY_CHAT_LIMIT |
+| dictate | Multipart file, language and kind of expense or bill | kind, languageCode, transcript, text, ambiguous and items | DAILY_DICTATE_LIMIT, default 20 |
+
+The operation caps count attempts across installations per UTC day. They allow 50 aggregate assessments and at most 500 seconds of Dictate audio daily by default. Change these server environment variables and restart the gateway to override them. Omit either to use its default or set it to 0 to disable only that operation. Blank, negative, fractional and unsafe integer values fail startup. The shared `DAILY_DEVICE_LIMIT` defaults to 100. The required `DAILY_GLOBAL_LIMIT` remains 0 in the example to prevent accidental spending. Set an approved positive global allowance and configure durable quotas before enabling provider requests. Each installation also has a six-per-minute limit on each of these two operations. Intent and discussion share the existing chat budget.
+
+The app requires Kuber AI activation. Open Financial Insights from the Personal assistant. The optional question selects a topic using [105B](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2). Review calculates on the device. Allow once shares a single summary with [Prism](https://docs.sarvam.ai/api-reference/decisions/systemone). Discuss sends the reviewed snapshot and assessment to the gateway for validation. 105B receives the topic, qualitative context, action, signals and any explicitly submitted follow-up. It receives no ledger figures from the snapshot. Users should omit private details from their questions. Neither 105B route enables tools. Reopen the review after two minutes, a date rollover or a ledger change. Numeric cards use local integer paise. Pressure and attention are advisory signals. The gateway excludes unaffordable purchase choices. When no positive allowance remains it selects postponement deterministically and asks Prism only for pressure and attention.
+
+Example snapshot shape using synthetic figures. Generate a new opaque ID, current UTC timestamp and device-local date for each review.
+
+```json
+{"schemaVersion":1,"currency":"INR","snapshotId":"0123456789abcdef0123456789abcdef","asOf":"2026-12-27","generatedAt":"2026-12-27T10:00:00Z","facts":{"topic":"budget","budgetPaise":500000,"spentPaise":340000}}
+```
+
+[Gateway schemas](src/routes/insights.ts) and [mobile contracts](../mobile/lib/assistant/insights.dart) define the six topics and valid actions. Budget, category and purchase use the current month through today. Purchase subtracts all unpaid bills and a user-entered reserve from unspent budget. It does not measure cash on hand. Bills separate overdue, upcoming and recurring totals. Compare uses the two previous calendar months, and savings uses the previous month. Only recorded activity is known. Empty historical periods are insufficient.
+
+The local strategy interface accepts a pair of monthly alternatives through `FinancialSnapshot.read(..., alternatives: (first, second))`. Parse each with `StrategyCandidate.fromJson`, for example `{"schemaVersion":1,"categoryReductions":[{"category":"dining","monthlyReductionPaise":5000}]}`. Supply the target separately from the user. Local validation excludes protected or excluded spending, duplicate categories and cuts above 20% of eligible spending. The built-in pair uses 10% and 20%. Only aggregate cuts leave the device. The phone computes projections and shortfalls. No specialist service is registered.
+
+Smart Voice Entry is available on blank Personal expense and bill forms. [Dictate](https://docs.sarvam.ai/api-reference/dictate/clip) uses mono 16 kHz PCM WAV, 25 seconds maximum and a 2 MiB total upload cap. The adapter converts `unknown` and `od-IN` to `auto` and `or-IN`. A single `output_rules` request returns up to ten distinct purchase drafts or one bill. Silent, degraded or malformed replies fail closed. Empty, ambiguous or missing-amount results require clarification. Each item carries its own rupee string, description, seller, category and date. The phone checks amounts against the finished text in order and resolves relative dates locally. For a completed expense, a weekday refers to its latest past occurrence. A same-day weekday or missing date requires selection. Check the transcript, edit or remove rows and confirm similar purchases before Save. One Drift transaction writes all approved rows with stable operation IDs. Conversation transcription still uses Saaras.
+
+### Multilingual assessments and entry
+
+The gateway accepts the eleven codes in [schemas.ts](src/schemas.ts). Flutter uses `or_IN` for Odia, the gateway uses `od-IN`, and the [Dictate adapter](https://docs.sarvam.ai/api-reference/dictate/clip) alone converts it to `or-IN` and back. The other codes are `en-IN`, `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN` and `pa-IN`. See [Sarvam language conventions](https://docs.sarvam.ai/api/getting-started/supported-languages).
+
+- `POST /api/v1/insights/assess` accepts the snapshot above plus a top-level `language`. Older callers omitting it get the original English templates. The app always sends its choice. [Prism](https://docs.sarvam.ai/api/token-factory/models/sarvam-prism) receives fixed guidance, localized questions and options, stable action keys and the same integer facts. The server validates the localized score legend before mapping it to a stable pressure code. A single permitted action, including urgent bills, is determined by rule.
+- `POST /api/v1/insights/discuss` accepts `{language, snapshot, assessment, question?}`. Each follow-up is at most 400 characters and tied to the same fresh assessment. The screen masks common identifiers before sending a question. No previous conversation is forwarded. A safe English explanation for an Indic selection may make one separate, quota-controlled Mayura request through the existing translation route. Only the explanation is translated. A failed script or number check leaves the local card available. Hindi and Marathi share a script, so script checks cannot guarantee a correct translation.
+- The phone divides a total goal by the requested number of months, rounding up to a paisa. Only the monthly target enters the savings snapshot. Category details beside budget and monthly comparison cards stay local. An increase is measured against the preceding completed month. Unknown tags are grouped as other.
+- Smart Voice Entry sends one explicit-language clip in code-mixing mode. No Saaras fallback is required for these eleven languages. Dictate returns text in `output.text`, which the server parses and validates. The app checks one-to-one numeric evidence from the raw transcript when available. Independent sentence evidence can clear a mismatched date or seller for editing. Speech errors can survive both checks. Review every field before confirming, especially when the speaker corrected an amount or used a relative date.
+
+Use this gateway version with the updated app. An older strict assessment endpoint can reject the added language field. The app does not retry in English.
+
 ## Shared Render gateway
 
 Use `https://kuber-assistant-gateway.onrender.com` as the public origin. A root `.env` is unnecessary. After explicit opt-in the app creates a secure installation identity. POST only `deviceSecret` to `/api/v1/session` over HTTPS. The gateway hashes the random secret for quota attribution and issues a revocable 900-second bearer. A reinstall can create a new identity, so keep a global cap.
@@ -20,6 +62,23 @@ Health checks do not test provider access. A zero `DAILY_CHAT_LIMIT`, `DAILY_STT
 2. Use separate installation credentials generated on device. Remove obsolete code settings only after retiring the old gateway. Never copy Render secrets into the app.
 3. Set each daily limit to 0 for a local run with billing disabled. A positive value authorizes that many provider attempts per UTC day across instances. Set live limits only after budget approval. A request count cannot guarantee a credit ceiling.
 4. Run `npm run build` and `npm start`. The server binds to loopback on PORT (default 8080). Check `/healthz` locally. For mobile access, terminate HTTPS at a trusted reverse proxy on the same host. Cap request bodies and disable content, header and credential logging there. Express uses the socket peer for the redemption rate limit. A local reverse proxy shares this limit across clients, so enforce client IP limits at the edge too.
+
+### Physical Android test over ADB
+
+The local runner serves the same Express app over HTTPS on `127.0.0.1:8443`. Run `npm --prefix proxy run build` from the repository root, followed by `node proxy/phone-test.mjs prepare`. Preparation needs a JDK `keytool` on PATH and writes a 30-day certificate and its private files under the ignored `proxy/build/phone-test/` directory.
+
+From `mobile/`, build with the public certificate and the test entry point. Keep the output separately before building the standard release again.
+
+```powershell
+$cert = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path '../proxy/build/phone-test/gateway.pem')))
+flutter build apk --release --no-pub --target=tool/phone_test.dart --dart-define=KUBER_AI_ENABLED=true --dart-define=AI_PROXY_URL=https://127.0.0.1:8443 "--dart-define=KUBER_PHONE_TEST_CERT=$cert"
+New-Item -ItemType Directory -Force build/phone-test
+Copy-Item build/app/outputs/flutter-apk/app-release.apk build/phone-test/app-local.apk
+```
+
+From the root, `node proxy/phone-test.mjs serve` enables route and session checks with provider calls disabled. `node --env-file=proxy/.env proxy/phone-test.mjs live` enables real Sarvam calls for the phone test. Live mode uses a separate in-memory allowance of 24 total attempts and smaller operation caps. The allowance resets on restart. Calls are billed at the provider. Use the application key only on the local gateway.
+
+With `adb reverse tcp:8443 tcp:8443`, the phone's loopback connection reaches the PC. The test entry point trusts this gateway's certificate. If the certificate expires, move the old TLS directory aside and rerun preparation and the APK build. Use the usual Kuber AI opt-in to obtain a session.
 
 ## Demo constraints
 

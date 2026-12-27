@@ -189,6 +189,8 @@ export async function savingsRun(
       ...limits,
       apiKey,
       daily: {
+        assess: 0,
+        dictate: 0,
         chat: Math.min(4, limits.daily.chat),
         transcribe: 0,
         speak: 0,

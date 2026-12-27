@@ -1,4 +1,7 @@
 import 'assistant/personal_language.dart';
+import 'assistant/voice_entry.dart';
+import 'assistant/dictation.dart' show VoiceProposal;
+import 'assistant/assistant_tools.dart' show maxExpenseItems;
 import 'assistant/assistant_strings.dart';
 
 import 'dart:async';
@@ -19,16 +22,21 @@ class _EntryFields {
     String? value,
     List<String>? labels,
     String? memo,
+    String? seller,
+    this.purchasedOn,
   }) : name = TextEditingController(text: description),
+       vendor = TextEditingController(text: seller),
        amount = TextEditingController(text: value),
        tags = TextEditingController(text: labels?.join(', ')),
        note = TextEditingController(text: memo);
 
-  final TextEditingController name, amount, tags, note;
+  final TextEditingController name, amount, tags, note, vendor;
+  DateTime? purchasedOn;
   final operation = newOperationId();
 
   void dispose() {
     name.dispose();
+    vendor.dispose();
     amount.dispose();
     tags.dispose();
     note.dispose();
@@ -48,6 +56,8 @@ class BillEditor extends StatefulWidget {
     this.fields = const Suggestions(),
     this.duplicate = false,
     this.startBulk = false,
+    this.voiceEntry,
+    this.initialVoiceDraft,
   });
   final bool expense;
   final Bill? original;
@@ -59,6 +69,8 @@ class BillEditor extends StatefulWidget {
   final Suggestions fields;
   final bool duplicate;
   final bool startBulk;
+  final VoiceEntry? voiceEntry;
+  final VoiceProposal? initialVoiceDraft;
   @override
   State<BillEditor> createState() => _BillEditorState();
 }
@@ -170,9 +182,119 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   bool confirmed = false, saving = false;
   String? error;
   int? repeatMonths;
+  String? voiceReview;
+  bool get voiceExpenses => voiceReview != null && widget.expense;
+  bool get missingDate =>
+      voiceExpenses ? items.any((e) => e.purchasedOn == null) : due == null;
+  bool get blank =>
+      merchant.text.isEmpty &&
+      !shared &&
+      voiceReview == null &&
+      paymentDate == null &&
+      invoice == null &&
+      repeatMonths == null &&
+      (widget.expense || due == null) &&
+      items.every(
+        (e) => [e.name, e.amount, e.tags, e.note].every((c) => c.text.isEmpty),
+      );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final initial = widget.initialVoiceDraft;
+    if (initial != null && blank) applyVoiceDraft(initial);
+  }
+
+  Future<void> dictate() async {
+    final l = context.personal;
+    if (saving || !blank) return;
+    FocusScope.of(context).unfocus();
+    final proposal = await widget.voiceEntry!.open(context, l, widget.expense);
+    if (!mounted || proposal == null || saving || !blank) return;
+    setState(() => applyVoiceDraft(proposal));
+  }
+
+  void applyVoiceDraft(VoiceProposal proposal) {
+    final l = context.personal;
+    for (final item in items) {
+      item.dispose();
+    }
+    items.clear();
+    for (final item in proposal.items) {
+      final n = item.paise;
+      items.add(
+        _EntryFields(
+          description: widget.expense
+              ? item.description ?? item.merchant
+              : item.merchant,
+          purchasedOn: item.date,
+          seller: item.merchant,
+          value: l.digits(money(n).substring(1)),
+          labels: item.category == null
+              ? null
+              : [l.categoryName(item.category!)],
+        ),
+      );
+    }
+    if (!widget.expense) due = proposal.items.single.date;
+    voiceReview = [
+      proposal.transcript,
+      if (proposal.text != proposal.transcript) proposal.text,
+    ].join('\n');
+  }
+
+  Future<bool> confirmSimilar(List<Purchase> purchases) async {
+    final seen = <(String, String, int), int>{};
+    final similar = <int>{};
+    for (final (i, p) in purchases.indexed) {
+      final seller = p.vendor?.trim().toLowerCase() ?? '';
+      final key = (
+        day(p.date),
+        seller.isEmpty ? p.item.description.trim().toLowerCase() : seller,
+        p.item.paise,
+      );
+      final earlier = seen.putIfAbsent(key, () => i);
+      if (earlier != i) similar.addAll([earlier, i]);
+    }
+    if (similar.isEmpty) return true;
+    final l = context.personal;
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            title: Text(l.tr('reviewLabel')),
+            content: Text(
+              [
+                l.tr('voiceDuplicate'),
+                for (final index in similar)
+                  l.digits((index + 1).toString()) +
+                      ' · ' +
+                      purchases[index].item.description +
+                      ' · ' +
+                      l.amount(purchases[index].item.paise),
+              ].join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.tr('edit')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.tr('confirm')),
+              ),
+            ],
+          ),
+        ) ==
+        true;
+  }
 
   Future<void> save() async {
-    if (saving || !form.currentState!.validate()) return;
+    if (saving ||
+        (widget.expense && missingDate) ||
+        (voiceExpenses && items.length > maxExpenseItems) ||
+        !form.currentState!.validate())
+      return;
     setState(() {
       saving = true;
       error = null;
@@ -183,6 +305,20 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       final value = parsePaise(asciiDigits(item.amount.text))!;
       final labels = _labels(item.tags.text);
       final original = widget.original;
+      final purchases = <Purchase>[
+        if (voiceExpenses)
+          for (final entry in items)
+            (
+              item: expenseItem(entry),
+              date: entry.purchasedOn!,
+              vendor: entry.vendor.text,
+            ),
+      ];
+      if (voiceExpenses && !await confirmSimilar(purchases)) {
+        if (mounted) setState(() => saving = false);
+        return;
+      }
+      if (!mounted) return;
       Future<void> savePersonal() async {
         if (original != null) {
           await widget.ledger.updateBill(
@@ -207,6 +343,8 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             note: item.note.text,
             vendor: merchant.text,
           );
+        } else if (voiceExpenses) {
+          await widget.ledger.spendPurchases(purchases);
         } else if (widget.expense) {
           await widget.ledger.spendItems(
             items.map(expenseItem).toList(),
@@ -233,7 +371,22 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       await savePersonal();
       if (mounted) {
         HapticFeedback.mediumImpact();
-        final result = widget.expense ? due! : DateTime.now();
+        final result = voiceExpenses
+            ? purchases.first.date
+            : widget.expense
+            ? due!
+            : DateTime.now();
+        if (voiceReview != null) {
+          final total = items.fold<int>(
+            0,
+            (sum, e) => sum + parsePaise(asciiDigits(e.amount.text))!,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.personal.tr('saved', context.cash(total))),
+            ),
+          );
+        }
         Navigator.pop(context, result);
       }
     } on StaleExpense {
@@ -390,7 +543,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.expense) ...[
+          if (widget.expense && !voiceExpenses) ...[
             TextFormField(
               controller: merchant,
               decoration: InputDecoration(
@@ -399,7 +552,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             ),
             if (!bulk) const SizedBox(height: 16),
           ],
-          if (bulk) ...[
+          if (bulk && !voiceExpenses) ...[
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: shared,
@@ -416,7 +569,9 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             if (shared) tagFields(sharedTags!),
           ],
           for (final (index, item) in items.indexed) itemFields(item, index),
-          if (widget.expense && widget.originalExpense == null)
+          if (widget.expense &&
+              widget.originalExpense == null &&
+              (!voiceExpenses || items.length < maxExpenseItems))
             TextButton.icon(
               onPressed: () {
                 setState(() => items.add(_EntryFields()));
@@ -465,6 +620,21 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             ).withPress(),
           ],
         ),
+      if (voiceExpenses) ...[
+        TextFormField(
+          controller: item.vendor,
+          decoration: InputDecoration(
+            labelText: context.label('Vendor (optional)'),
+          ),
+        ),
+        dateField(
+          'Spent on',
+          item.purchasedOn,
+          (v) => item.purchasedOn = v,
+          requiredDate: true,
+          pastOnly: true,
+        ),
+      ],
       TextFormField(
         controller: item.name,
         decoration: InputDecoration(
@@ -504,7 +674,9 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final receipt = widget.receipt;
     final needsDueDate =
-        widget.original?.scheduleId != null || repeatMonths != null;
+        widget.original?.scheduleId != null ||
+        repeatMonths != null ||
+        (widget.expense && voiceReview != null);
     final content = AbsorbPointer(
       absorbing: saving,
       child: Form(
@@ -627,17 +799,57 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    if (widget.voiceEntry != null &&
+                        widget.original == null &&
+                        widget.originalExpense == null &&
+                        receipt == null &&
+                        voiceReview == null)
+                      ListenableBuilder(
+                        listenable: Listenable.merge([
+                          merchant,
+                          for (final e in items) ...[
+                            e.name,
+                            e.amount,
+                            e.tags,
+                            e.note,
+                          ],
+                        ]),
+                        builder: (_, _) => blank
+                            ? OutlinedButton.icon(
+                                onPressed: dictate,
+                                icon: const Icon(Icons.mic_none),
+                                label: Text(context.personal.tr('voiceEntry')),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    if (voiceReview != null) ...[
+                      Text(
+                        context.personal.tr('reviewLabel') + ' · Dictate',
+                        style: heading,
+                      ),
+                      Text(voiceReview!),
+                      if (widget.expense)
+                        Text(context.personal.tr('check'), style: caption),
+                      if (missingDate)
+                        Text(
+                          context.personal.tr(widget.expense ? 'when' : 'due') +
+                              ' · ' +
+                              context.personal.tr('missing'),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
                     entryFields(),
                     const SizedBox(height: 6),
                     if (!widget.expense)
                       dateField('invoice date', invoice, (v) => invoice = v),
-                    dateField(
-                      widget.expense ? 'Spent on' : 'due date',
-                      due,
-                      (v) => due = v,
-                      requiredDate: needsDueDate,
-                      pastOnly: widget.expense,
-                    ),
+                    if (!voiceExpenses)
+                      dateField(
+                        widget.expense ? 'Spent on' : 'due date',
+                        due,
+                        (v) => due = v,
+                        requiredDate: needsDueDate,
+                        pastOnly: widget.expense,
+                      ),
                     if (widget.includeFuture)
                       Text(
                         context.personal.index == 0
@@ -759,7 +971,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                   saving: saving,
                   showCancel: !widget.expense,
                   onSave:
-                      (needsDueDate && due == null) || (duplicate && !confirmed)
+                      (needsDueDate && missingDate) || (duplicate && !confirmed)
                       ? null
                       : save,
                   label: widget.expense

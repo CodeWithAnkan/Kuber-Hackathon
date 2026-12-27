@@ -1,5 +1,6 @@
 import 'assistant_strings.dart';
 import 'assistant_intent.dart';
+import 'insights.dart';
 import 'assistant_response.dart';
 
 import 'dart:async';
@@ -287,17 +288,6 @@ class AssistantController extends ChangeNotifier {
     _show(AssistantStage.sending);
   }
 
-  // Watch writes on this connection and commits from other connections.
-  // No database transaction is held while waiting for a person or the network.
-  Future<(int, int)> _version(Ledger ledger) async {
-    final row = await ledger
-        .customSelect(
-          'SELECT total_changes() AS local_count, data_version FROM pragma_data_version',
-        )
-        .getSingle();
-    return (row.read<int>('local_count'), row.read<int>('data_version'));
-  }
-
   Future<void> _update(LocalExchange row, DraftBatch batch) async {
     final l = row.content.language;
     final text = switch (batch.state) {
@@ -580,7 +570,7 @@ class AssistantController extends ChangeNotifier {
         }
       }
       while (current()) {
-        if (version != null && await _version(ledger!) != version) {
+        if (version != null && await ledgerVersion(ledger!) != version) {
           if (!current()) return false;
           _interrupt();
           _show(
@@ -594,7 +584,7 @@ class AssistantController extends ChangeNotifier {
         if (!current()) return false;
         final reply = await device.transport.chat(ChatTurn(id, code, messages));
         if (!current()) return false;
-        if (version != null && await _version(ledger!) != version)
+        if (version != null && await ledgerVersion(ledger!) != version)
           throw const AssistantFailure(FailureCode.validation);
         if (!current()) return false;
         final message = reply.assistantMessage;
@@ -658,7 +648,7 @@ class AssistantController extends ChangeNotifier {
         if (tools == null || ledger == null) {
           throw const AssistantFailure(FailureCode.unavailable);
         }
-        version ??= await _version(ledger);
+        version ??= await ledgerVersion(ledger);
         if (!current()) return false;
         messages.add(message);
         for (final call in message.calls) {
@@ -752,7 +742,7 @@ class AssistantController extends ChangeNotifier {
               FailureCode.timeout,
             }.contains(failure.code) &&
             ledger != null &&
-            await _version(ledger) == version) {
+            await ledgerVersion(ledger) == version) {
           return await finish(reports.map((r) => r.explain(lang)).join(' '));
         }
         if (failure is AssistantFailure &&

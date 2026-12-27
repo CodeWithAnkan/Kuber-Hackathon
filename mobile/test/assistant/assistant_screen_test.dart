@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:drift/native.dart';
+import 'package:kuberai_mobile/ledger.dart';
+import 'package:kuberai_mobile/assistant/assistant_device.dart';
+
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,6 +66,53 @@ void main() {
     await tester.tap(box);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'Insights can return a masked question to ordinary chat without submitting a form',
+    (tester) async {
+      final ledger = Ledger(NativeDatabase.memory());
+      addTearDown(ledger.close);
+      final config = AssistantConfig.resolve(enabled: true)!;
+      c = AssistantController(
+        config,
+        personalLedger: ledger,
+        preferences: store,
+        device: AssistantDevice(
+          config,
+          storage: store,
+          createClient: gateway.create,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: carbonTheme(),
+          home: AssistantScreen(config: config, create: () => c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await consent(tester);
+      await tap(tester, 'Get Started');
+      await tester.tap(find.byTooltip('Financial Insights'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Purchase price');
+      await tap(tester, 'Review');
+      await tester.enterText(
+        find.byType(TextField).first,
+        'What is a budget? test@example.org',
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'Open question in chat');
+      expect(find.text('What is a budget? [private]'), findsOneWidget);
+      expect(gateway.requests, isEmpty);
+      await tester.enterText(find.byType(TextField), 'What is a budget?');
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(
+        gateway.requests.single.messages.single.toJson()['content'],
+        'What is a budget?',
+      );
+    },
+  );
 
   testWidgets('decline returns to home without activation', (tester) async {
     c = assistantFor(store, gateway);
