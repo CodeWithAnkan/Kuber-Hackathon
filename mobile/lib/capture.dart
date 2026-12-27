@@ -1,3 +1,9 @@
+import 'assistant/personal_language.dart';
+import 'assistant/voice_entry.dart';
+import 'assistant/dictation.dart' show VoiceProposal;
+import 'assistant/assistant_tools.dart' show maxExpenseItems;
+import 'assistant/assistant_strings.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,8 +14,6 @@ import 'package:material_ui/material_ui.dart';
 import 'ledger.dart';
 import 'carbon.dart';
 import 'extraction.dart';
-import 'family.dart';
-import 'family_widgets.dart';
 import 'receipt_import.dart';
 
 class _EntryFields {
@@ -18,16 +22,21 @@ class _EntryFields {
     String? value,
     List<String>? labels,
     String? memo,
+    String? seller,
+    this.purchasedOn,
   }) : name = TextEditingController(text: description),
+       vendor = TextEditingController(text: seller),
        amount = TextEditingController(text: value),
        tags = TextEditingController(text: labels?.join(', ')),
        note = TextEditingController(text: memo);
 
-  final TextEditingController name, amount, tags, note;
+  final TextEditingController name, amount, tags, note, vendor;
+  DateTime? purchasedOn;
   final operation = newOperationId();
 
   void dispose() {
     name.dispose();
+    vendor.dispose();
     amount.dispose();
     tags.dispose();
     note.dispose();
@@ -46,10 +55,9 @@ class BillEditor extends StatefulWidget {
     this.receipt,
     this.fields = const Suggestions(),
     this.duplicate = false,
-    this.family,
-    this.shareTarget,
-    this.saveShared,
     this.startBulk = false,
+    this.voiceEntry,
+    this.initialVoiceDraft,
   });
   final bool expense;
   final Bill? original;
@@ -60,10 +68,9 @@ class BillEditor extends StatefulWidget {
   final Receipt? receipt;
   final Suggestions fields;
   final bool duplicate;
-  final FamilyService? family;
-  final String? shareTarget;
-  final Future<void> Function(FamilyJson)? saveShared;
   final bool startBulk;
+  final VoiceEntry? voiceEntry;
+  final VoiceProposal? initialVoiceDraft;
   @override
   State<BillEditor> createState() => _BillEditorState();
 }
@@ -141,11 +148,26 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   bool shared = false;
   bool get bulk => items.length > 1;
 
+  List<String> _labels(String text) {
+    final existing =
+        widget.original?.tags ??
+        widget.originalExpense?.tags ??
+        const <String>[];
+    return text
+        .split(',')
+        .map(
+          (s) => existing.contains(s.trim().toLowerCase())
+              ? s
+              : context.personal.categoryId(s),
+        )
+        .toList();
+  }
+
   ExpenseItem expenseItem(_EntryFields item) {
     return (
       description: item.name.text.trim(),
-      paise: parsePaise(item.amount.text)!,
-      tags: (shared ? sharedTags! : item.tags).text.split(','),
+      paise: parsePaise(asciiDigits(item.amount.text))!,
+      tags: _labels((shared ? sharedTags! : item.tags).text),
       note: item.note.text,
       operationId: item.operation,
     );
@@ -160,23 +182,119 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   bool confirmed = false, saving = false;
   String? error;
   int? repeatMonths;
-  String get _familyKind => widget.expense ? 'expense' : 'bill';
-  String? get _originalOperation =>
-      widget.original?.operationId ?? widget.originalExpense?.operationId;
-  bool get _canShare =>
-      widget.family?.familyId != null &&
-      widget.original?.scheduleId == null &&
+  String? voiceReview;
+  bool get voiceExpenses => voiceReview != null && widget.expense;
+  bool get missingDate =>
+      voiceExpenses ? items.any((e) => e.purchasedOn == null) : due == null;
+  bool get blank =>
+      merchant.text.isEmpty &&
+      !shared &&
+      voiceReview == null &&
+      paymentDate == null &&
+      invoice == null &&
       repeatMonths == null &&
-      (widget.original == null && widget.originalExpense == null ||
-          _originalOperation != null) &&
-      widget.originalExpense?.managedByLoan != true;
-  late bool _shareWithFamily =
-      (widget.shareTarget != null &&
-          widget.shareTarget == widget.family?.familyId) ||
-      (widget.family?.isShared(_originalOperation, _familyKind) ?? false);
+      (widget.expense || due == null) &&
+      items.every(
+        (e) => [e.name, e.amount, e.tags, e.note].every((c) => c.text.isEmpty),
+      );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final initial = widget.initialVoiceDraft;
+    if (initial != null && blank) applyVoiceDraft(initial);
+  }
+
+  Future<void> dictate() async {
+    final l = context.personal;
+    if (saving || !blank) return;
+    FocusScope.of(context).unfocus();
+    final proposal = await widget.voiceEntry!.open(context, l, widget.expense);
+    if (!mounted || proposal == null || saving || !blank) return;
+    setState(() => applyVoiceDraft(proposal));
+  }
+
+  void applyVoiceDraft(VoiceProposal proposal) {
+    final l = context.personal;
+    for (final item in items) {
+      item.dispose();
+    }
+    items.clear();
+    for (final item in proposal.items) {
+      final n = item.paise;
+      items.add(
+        _EntryFields(
+          description: widget.expense
+              ? item.description ?? item.merchant
+              : item.merchant,
+          purchasedOn: item.date,
+          seller: item.merchant,
+          value: l.digits(money(n).substring(1)),
+          labels: item.category == null
+              ? null
+              : [l.categoryName(item.category!)],
+        ),
+      );
+    }
+    if (!widget.expense) due = proposal.items.single.date;
+    voiceReview = [
+      proposal.transcript,
+      if (proposal.text != proposal.transcript) proposal.text,
+    ].join('\n');
+  }
+
+  Future<bool> confirmSimilar(List<Purchase> purchases) async {
+    final seen = <(String, String, int), int>{};
+    final similar = <int>{};
+    for (final (i, p) in purchases.indexed) {
+      final seller = p.vendor?.trim().toLowerCase() ?? '';
+      final key = (
+        day(p.date),
+        seller.isEmpty ? p.item.description.trim().toLowerCase() : seller,
+        p.item.paise,
+      );
+      final earlier = seen.putIfAbsent(key, () => i);
+      if (earlier != i) similar.addAll([earlier, i]);
+    }
+    if (similar.isEmpty) return true;
+    final l = context.personal;
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            title: Text(l.tr('reviewLabel')),
+            content: Text(
+              [
+                l.tr('voiceDuplicate'),
+                for (final index in similar)
+                  l.digits((index + 1).toString()) +
+                      ' · ' +
+                      purchases[index].item.description +
+                      ' · ' +
+                      l.amount(purchases[index].item.paise),
+              ].join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.tr('edit')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.tr('confirm')),
+              ),
+            ],
+          ),
+        ) ==
+        true;
+  }
 
   Future<void> save() async {
-    if (saving || !form.currentState!.validate()) return;
+    if (saving ||
+        (widget.expense && missingDate) ||
+        (voiceExpenses && items.length > maxExpenseItems) ||
+        !form.currentState!.validate())
+      return;
     setState(() {
       saving = true;
       error = null;
@@ -184,9 +302,23 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
     try {
       final item = items.first;
       final name = item.name.text.trim();
-      final value = parsePaise(item.amount.text)!;
-      final labels = item.tags.text.split(',');
+      final value = parsePaise(asciiDigits(item.amount.text))!;
+      final labels = _labels(item.tags.text);
       final original = widget.original;
+      final purchases = <Purchase>[
+        if (voiceExpenses)
+          for (final entry in items)
+            (
+              item: expenseItem(entry),
+              date: entry.purchasedOn!,
+              vendor: entry.vendor.text,
+            ),
+      ];
+      if (voiceExpenses && !await confirmSimilar(purchases)) {
+        if (mounted) setState(() => saving = false);
+        return;
+      }
+      if (!mounted) return;
       Future<void> savePersonal() async {
         if (original != null) {
           await widget.ledger.updateBill(
@@ -211,6 +343,8 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             note: item.note.text,
             vendor: merchant.text,
           );
+        } else if (voiceExpenses) {
+          await widget.ledger.spendPurchases(purchases);
         } else if (widget.expense) {
           await widget.ledger.spendItems(
             items.map(expenseItem).toList(),
@@ -234,40 +368,25 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
         }
       }
 
-      final family = widget.family;
-      if (widget.saveShared case final save?) {
-        final vendor = merchant.text.trim();
-        final spent = widget.expense ? due : paymentDate;
-        await save({
-          'label': name,
-          'paise': value,
-          'note': item.note.text.trim(),
-          'tags': normalizeTags(labels),
-          'vendor': widget.expense && vendor.isNotEmpty ? vendor : null,
-          'date': spent == null ? null : day(spent),
-          'invoice': invoice == null ? null : day(invoice!),
-          'due': widget.expense || due == null ? null : day(due!),
-        });
-      } else if (family != null &&
-          (_canShare && _shareWithFamily ||
-              family.isShared(_originalOperation, _familyKind))) {
-        await family.saveEntry(
-          operations: [
-            if (_originalOperation case final String operation)
-              operation
-            else
-              for (final item in items) item.operation,
-          ],
-          kind: _familyKind,
-          share: _canShare && _shareWithFamily,
-          save: savePersonal,
-        );
-      } else {
-        await savePersonal();
-      }
+      await savePersonal();
       if (mounted) {
         HapticFeedback.mediumImpact();
-        final result = widget.expense ? due! : DateTime.now();
+        final result = voiceExpenses
+            ? purchases.first.date
+            : widget.expense
+            ? due!
+            : DateTime.now();
+        if (voiceReview != null) {
+          final total = items.fold<int>(
+            0,
+            (sum, e) => sum + parsePaise(asciiDigits(e.amount.text))!,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.personal.tr('saved', context.cash(total))),
+            ),
+          );
+        }
         Navigator.pop(context, result);
       }
     } on StaleExpense {
@@ -312,7 +431,14 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   }) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: Text(
-      value != null
+      context.personal.index != 0
+          ? context.label(label) +
+                (value != null
+                    ? " · " + context.personal.date(day(value))
+                    : requiredDate
+                    ? " *"
+                    : "")
+          : value != null
           ? '$label ${shortDate(value)}'
           : requiredDate
           ? 'Add $label (required)'
@@ -322,7 +448,9 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
     trailing: value == null || widget.expense || requiredDate
         ? null
         : IconButton(
-            tooltip: 'Clear $label',
+            tooltip: context.personal.index == 0
+                ? 'Clear $label'
+                : '${MaterialLocalizations.of(context).clearButtonTooltip} · ${context.label(label)}',
             icon: const Icon(Icons.clear),
             onPressed: () => setState(() => change(null)),
           ).withPress(),
@@ -344,38 +472,59 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
     children: [
       TextFormField(
         controller: tags,
-        decoration: const InputDecoration(
-          labelText: 'Tags (optional)',
-          hintText: 'food, travel',
+        decoration: InputDecoration(
+          labelText: context.label('Tags (optional)'),
+          hintText: context.personal.index == 0
+              ? 'food, travel'
+              : context.words('dining transport'),
         ),
       ),
 
       const SizedBox(height: 14),
-      const Text('Category', style: caption),
+      Text(context.label('Category'), style: caption),
       const SizedBox(height: 8),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: tags,
         builder: (_, value, _) {
-          final active = value.text.split(',').first.trim().toLowerCase();
-          return Wrap(
-            spacing: 7,
-            runSpacing: 8,
-            children: [
-              for (final tag in categories.take(5))
-                InkWell(
-                  splashFactory: NoSplash.splashFactory,
-                  highlightColor: Colors.transparent,
-                  onTap: () {
-                    final others = value.text
-                        .split(',')
-                        .map((t) => t.trim())
-                        .skip(categories.contains(active) ? 1 : 0)
-                        .where((t) => t.isNotEmpty && t.toLowerCase() != tag);
-                    tags.text = [if (active != tag) tag, ...others].join(', ');
-                  },
-                  child: BadgeText(titleCase(tag), active: active == tag),
-                ).withPress(),
-            ],
+          final active = context.personal.categoryId(
+            value.text.split(',').first,
+          );
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 7,
+              children: [
+                for (final tag in categories)
+                  InkWell(
+                    splashFactory: NoSplash.splashFactory,
+                    highlightColor: Colors.transparent,
+                    onTap: () {
+                      final others = value.text
+                          .split(',')
+                          .map((t) => t.trim())
+                          .skip(categories.contains(active) ? 1 : 0)
+                          .where(
+                            (t) =>
+                                t.isNotEmpty &&
+                                context.personal.categoryId(t) != tag,
+                          );
+                      tags.text = [
+                        if (active != tag)
+                          context.personal.index == 0
+                              ? tag
+                              : context.personal.categoryName(tag),
+                        ...others,
+                      ].join(', ');
+                    },
+                    child: BadgeText(
+                      context.personal.index == 0
+                          ? titleCase(tag)
+                          : context.personal.categoryName(tag),
+                      active: active == tag,
+                    ),
+                  ).withPress(),
+              ],
+            ),
           );
         },
       ),
@@ -385,7 +534,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   Widget entryFields() {
     final total = items.fold<int>(
       0,
-      (sum, item) => sum + (parsePaise(item.amount.text) ?? 0),
+      (sum, item) => sum + (parsePaise(asciiDigits(item.amount.text)) ?? 0),
     );
     return AnimatedSize(
       alignment: Alignment.topCenter,
@@ -394,41 +543,20 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.expense) ...[
+          if (widget.expense && !voiceExpenses) ...[
             TextFormField(
               controller: merchant,
-              decoration: const InputDecoration(labelText: 'Vendor (optional)'),
+              decoration: InputDecoration(
+                labelText: context.label('Vendor (optional)'),
+              ),
             ),
             if (!bulk) const SizedBox(height: 16),
           ],
-          if (bulk) ...[
-            if (_canShare) ...[
-              const SizedBox(height: 12),
-              FamilyCard(
-                radius: 12,
-                padding: 12,
-                child: Row(
-                  children: [
-                    const Icon(Icons.layers_outlined, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Bulk Expense Entry (${items.length} items)',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Flexible(
-                      child: Text('Applies to whole batch', style: familySmall),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          if (bulk && !voiceExpenses) ...[
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: shared,
-              title: const Text('Use the same tags for all items'),
+              title: Text(context.label('Use the same tags for all items')),
               onChanged: (value) => setState(() {
                 if (!shared && sharedTags == null) {
                   sharedTags = TextEditingController(
@@ -441,15 +569,21 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             if (shared) tagFields(sharedTags!),
           ],
           for (final (index, item) in items.indexed) itemFields(item, index),
-          if (widget.expense && widget.originalExpense == null)
+          if (widget.expense &&
+              widget.originalExpense == null &&
+              (!voiceExpenses || items.length < maxExpenseItems))
             TextButton.icon(
               onPressed: () {
                 setState(() => items.add(_EntryFields()));
               },
               icon: const Icon(Icons.add),
-              label: const Text('Add another item'),
+              label: Text(context.label('Add another item')),
             ).withPress(),
-          if (bulk) Text('Total ${money(total)}', style: heading),
+          if (bulk)
+            Text(
+              '${context.personal.tr('total')} ${context.cash(total)}',
+              style: heading,
+            ),
         ],
       ),
     );
@@ -462,9 +596,16 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       if (bulk)
         Row(
           children: [
-            Expanded(child: Text('Item ${index + 1}', style: heading)),
+            Expanded(
+              child: Text(
+                context.personal.index == 0
+                    ? 'Item ${index + 1}'
+                    : '${context.personal.tr('entries')} · ${context.personal.digits('${index + 1}')}',
+                style: heading,
+              ),
+            ),
             IconButton(
-              tooltip: 'Remove item',
+              tooltip: context.label('Remove item'),
               icon: const Icon(Icons.remove_circle_outline),
               onPressed: () {
                 setState(() {
@@ -479,21 +620,40 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
             ).withPress(),
           ],
         ),
+      if (voiceExpenses) ...[
+        TextFormField(
+          controller: item.vendor,
+          decoration: InputDecoration(
+            labelText: context.label('Vendor (optional)'),
+          ),
+        ),
+        dateField(
+          'Spent on',
+          item.purchasedOn,
+          (v) => item.purchasedOn = v,
+          requiredDate: true,
+          pastOnly: true,
+        ),
+      ],
       TextFormField(
         controller: item.name,
         decoration: InputDecoration(
-          labelText: widget.expense ? 'Description' : 'Vendor',
+          labelText: context.label(widget.expense ? 'Description' : 'Vendor'),
         ),
         validator: (s) => s == null || s.trim().isEmpty
-            ? (widget.expense ? 'Enter a description' : 'Enter the vendor')
+            ? (widget.expense
+                  ? context.label('Enter a description')
+                  : context.label('Enter the vendor'))
             : null,
       ),
       const SizedBox(height: 16),
       RupeeField(
         controller: item.amount,
         onChanged: bulk ? (_) => setState(() {}) : null,
-        validator: (s) => parsePaise(s ?? '') == null
-            ? 'Enter a positive amount with up to two decimal places'
+        validator: (s) => parsePaise(asciiDigits(s ?? '')) == null
+            ? context.label(
+                'Enter a positive amount with up to two decimal places',
+              )
             : null,
       ),
       const SizedBox(height: 16),
@@ -503,7 +663,9 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
       TextFormField(
         controller: item.note,
         maxLength: noteLimit,
-        decoration: const InputDecoration(labelText: 'Note (optional)'),
+        decoration: InputDecoration(
+          labelText: context.label('Note (optional)'),
+        ),
       ),
     ],
   );
@@ -512,7 +674,9 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final receipt = widget.receipt;
     final needsDueDate =
-        widget.original?.scheduleId != null || repeatMonths != null;
+        widget.original?.scheduleId != null ||
+        repeatMonths != null ||
+        (widget.expense && voiceReview != null);
     final content = AbsorbPointer(
       absorbing: saving,
       child: Form(
@@ -532,7 +696,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                             height: 248,
                             cacheWidth: 1000,
                             errorBuilder: (_, _, _) =>
-                                const Text('Preview unavailable'),
+                                Text(context.label('Preview unavailable')),
                           ),
                         ),
                 ),
@@ -541,14 +705,17 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                   padding: 16,
                   child: Column(
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           TileIcon(Icons.receipt_long_outlined, size: 34),
                           SizedBox(width: 10),
                           Expanded(
-                            child: Text('Auto-Detected Fields', style: heading),
+                            child: Text(
+                              context.label('Auto-Detected Fields'),
+                              style: heading,
+                            ),
                           ),
-                          BadgeText('Review'),
+                          BadgeText(context.label('Review')),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -567,13 +734,17 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                             'Invoice date',
                             widget.fields.invoice == null
                                 ? ''
-                                : shortDate(widget.fields.invoice!),
+                                : context.personal.date(
+                                    day(widget.fields.invoice!),
+                                  ),
                           ),
                           (
                             'Due date',
                             widget.fields.due == null
                                 ? ''
-                                : shortDate(widget.fields.due!),
+                                : context.personal.date(
+                                    day(widget.fields.due!),
+                                  ),
                           ),
                         ],
                       ])
@@ -591,7 +762,10 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(label, style: caption),
+                                        Text(
+                                          context.label(label),
+                                          style: caption,
+                                        ),
                                         Text(
                                           value.isEmpty ? '—' : value,
                                           style: heading.copyWith(fontSize: 15),
@@ -613,11 +787,11 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Row(
+                    Row(
                       children: [
                         Expanded(
                           child: Text(
-                            'Quick Entry & Adjustments',
+                            context.label('Quick Entry & Adjustments'),
                             style: heading,
                           ),
                         ),
@@ -625,51 +799,102 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    if (widget.voiceEntry != null &&
+                        widget.original == null &&
+                        widget.originalExpense == null &&
+                        receipt == null &&
+                        voiceReview == null)
+                      ListenableBuilder(
+                        listenable: Listenable.merge([
+                          merchant,
+                          for (final e in items) ...[
+                            e.name,
+                            e.amount,
+                            e.tags,
+                            e.note,
+                          ],
+                        ]),
+                        builder: (_, _) => blank
+                            ? OutlinedButton.icon(
+                                onPressed: dictate,
+                                icon: const Icon(Icons.mic_none),
+                                label: Text(context.personal.tr('voiceEntry')),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    if (voiceReview != null) ...[
+                      Text(
+                        context.personal.tr('reviewLabel') + ' · Dictate',
+                        style: heading,
+                      ),
+                      Text(voiceReview!),
+                      if (widget.expense)
+                        Text(context.personal.tr('check'), style: caption),
+                      if (missingDate)
+                        Text(
+                          context.personal.tr(widget.expense ? 'when' : 'due') +
+                              ' · ' +
+                              context.personal.tr('missing'),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
                     entryFields(),
                     const SizedBox(height: 6),
                     if (!widget.expense)
                       dateField('invoice date', invoice, (v) => invoice = v),
-                    dateField(
-                      widget.expense ? 'Spent on' : 'due date',
-                      due,
-                      (v) => due = v,
-                      requiredDate: needsDueDate,
-                      pastOnly: widget.expense,
-                    ),
+                    if (!voiceExpenses)
+                      dateField(
+                        widget.expense ? 'Spent on' : 'due date',
+                        due,
+                        (v) => due = v,
+                        requiredDate: needsDueDate,
+                        pastOnly: widget.expense,
+                      ),
                     if (widget.includeFuture)
-                      const Text(
-                        'Changes to vendor, amount, tags and due date also apply to later unpaid bills and the schedule. Other paid bills keep their details.',
+                      Text(
+                        context.personal.index == 0
+                            ? 'Changes to vendor, amount, tags and due date also apply to later unpaid bills and the schedule. Other paid bills keep their details.'
+                            : context.label(
+                                    'Changes apply to future unpaid bills and the schedule.',
+                                  ) +
+                                  ' ' +
+                                  context.personal.tr('kept'),
                         style: caption,
                       ),
                     if (!widget.expense &&
-                        widget.saveShared == null &&
                         widget.original?.scheduleId == null) ...[
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Recurring bill'),
+                        title: Text(context.label('Recurring bill')),
                         value: repeatMonths != null,
                         onChanged: (enabled) =>
                             setState(() => repeatMonths = enabled ? 1 : null),
                       ).withPress(),
                       if (repeatMonths != null) ...[
                         Segments(
-                          const ['Monthly', 'Yearly'],
+                          [context.label('Monthly'), context.label('Yearly')],
                           repeatMonths == 1 ? 0 : 1,
                           (i) => setState(() => repeatMonths = i == 0 ? 1 : 12),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           due == null
-                              ? 'Add a due date to schedule this bill.'
-                              : 'Next due ${shortDate(firstRepeat(due!, repeatMonths!, DateTime.now()))}. Future bills start unpaid.',
+                              ? context.label(
+                                  'Add a due date to schedule this bill.',
+                                )
+                              : context.personal.index == 0
+                              ? 'Next due ${shortDate(firstRepeat(due!, repeatMonths!, DateTime.now()))}. Future bills start unpaid.'
+                              : '${context.personal.tr('due')} · ${context.personal.date(day(firstRepeat(due!, repeatMonths!, DateTime.now())))} · ${context.personal.tr('unpaid')}',
                           style: caption,
                         ),
                       ],
                     ],
                     if (duplicate)
                       CheckboxListTile(
-                        title: const Text(
-                          'This exact file was already imported. Save another bill?',
+                        title: Text(
+                          context.label(
+                            'This exact file was already imported. Save another bill?',
+                          ),
                         ),
                         value: confirmed,
                         onChanged: (v) =>
@@ -677,7 +902,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                       ).withPress(),
                     if (error != null)
                       Text(
-                        error!,
+                        context.label(error!),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -686,7 +911,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                     if (!widget.expense && widget.original == null)
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Already paid'),
+                        title: Text(context.label('Already paid')),
                         value: paymentDate != null,
                         onChanged: (enabled) => setState(
                           () => paymentDate = enabled ? DateTime.now() : null,
@@ -709,31 +934,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                                 pastOnly: true,
                               ),
                       ),
-                    if (_canShare)
-                      FamilyShareOption(
-                        name: widget.family!.familyName!,
-                        value: _shareWithFamily,
-                        bulk: bulk,
-                        onChanged: saving
-                            ? null
-                            : (value) =>
-                                  setState(() => _shareWithFamily = value),
-                      ),
                     const SizedBox(height: 12),
-                    FormActions(
-                      saving: saving,
-                      showCancel: !widget.expense,
-                      onSave:
-                          (needsDueDate && due == null) ||
-                              (duplicate && !confirmed)
-                          ? null
-                          : save,
-                      label: widget.expense
-                          ? (bulk ? 'Save expenses' : 'Save expense')
-                          : widget.original != null
-                          ? 'Save changes'
-                          : 'Confirm bill',
-                    ),
                   ],
                 ),
               ),
@@ -751,16 +952,38 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
           title: Text(
             widget.expense
                 ? (widget.originalExpense == null
-                      ? 'Add expense'
-                      : 'Edit expense')
+                      ? context.label('Add expense')
+                      : context.label('Edit expense'))
                 : widget.original != null
-                ? 'Edit bill'
+                ? context.label('Edit bill')
                 : receipt == null
-                ? 'Add a bill'
-                : 'Review scan',
+                ? context.label('Add a bill')
+                : context.label('Review scan'),
           ),
         ),
-        body: SafeArea(child: content),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(child: content),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FormActions(
+                  saving: saving,
+                  showCancel: !widget.expense,
+                  onSave:
+                      (needsDueDate && missingDate) || (duplicate && !confirmed)
+                      ? null
+                      : save,
+                  label: widget.expense
+                      ? (bulk ? 'Save expenses' : 'Save expense')
+                      : widget.original != null
+                      ? 'Save changes'
+                      : 'Confirm bill',
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -840,7 +1063,7 @@ class _CaptureCard extends StatelessWidget {
             textStyle: Theme.of(context).textTheme.labelLarge
                 ?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
           ),
-          child: const Text('Open Camera'),
+          child: Text(context.label('Open Camera')),
         ).withPress();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -867,14 +1090,16 @@ class _CaptureCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Scan Receipt with Camera',
+                        context.label('Scan Receipt with Camera'),
                         style: heading.copyWith(fontSize: 16, height: 1.2),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         onCapture == null
-                            ? 'Reading receipt…'
-                            : 'Take a photo or upload an invoice',
+                            ? context.label('Reading receipt…')
+                            : context.label(
+                                'Take a photo or upload an invoice',
+                              ),
                         style: caption.copyWith(fontSize: 12),
                       ),
                     ],
@@ -904,7 +1129,7 @@ class _CaptureCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                       ),
                       icon: Icon(icon, size: 18),
-                      label: Text(label),
+                      label: Text(context.label(label)),
                     ).withPress(),
                   ),
                 ],
@@ -918,13 +1143,7 @@ class _CaptureCard extends StatelessWidget {
 }
 
 class ScanPage extends StatelessWidget {
-  const ScanPage({
-    super.key,
-    required this.capture,
-    required this.busy,
-    this.sharing,
-  });
-  final Widget? sharing;
+  const ScanPage({super.key, required this.capture, required this.busy});
 
   final ValueChanged<ReceiptSource> capture;
   final bool busy;
@@ -941,11 +1160,16 @@ class ScanPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
                 TileIcon(Icons.receipt_long_outlined, size: 36),
                 SizedBox(width: 10),
-                Expanded(child: Text('Auto-Detected Fields', style: heading)),
+                Expanded(
+                  child: Text(
+                    context.label('Auto-Detected Fields'),
+                    style: heading,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -965,7 +1189,7 @@ class ScanPage extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(label, style: caption),
+                              Text(context.label(label), style: caption),
                               const Text('—', style: heading),
                             ],
                           ),
@@ -975,14 +1199,13 @@ class ScanPage extends StatelessWidget {
                 ],
               ),
             const SizedBox(height: 10),
-            const Text(
-              'Choose a receipt to fill these fields.',
+            Text(
+              context.label('Choose a receipt to fill these fields.'),
               style: caption,
             ),
           ],
         ),
       ),
-      if (sharing != null) ...[const SizedBox(height: 16), sharing!],
       const SizedBox(height: 16),
     ],
   );
@@ -1029,7 +1252,7 @@ class _PdfPreviewState extends State<PdfPreview> {
             child: !ready
                 ? const Center(child: CircularProgressIndicator())
                 : snapshot.hasError
-                ? const Center(child: Text('Preview unavailable'))
+                ? Center(child: Text(context.label('Preview unavailable')))
                 : InteractiveViewer(
                     key: ValueKey(index),
                     maxScale: 6,
@@ -1040,13 +1263,19 @@ class _PdfPreviewState extends State<PdfPreview> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
-                tooltip: 'Previous page',
+                tooltip: context.label('Previous page'),
                 onPressed: ready && index > 0 ? () => move(-1) : null,
                 icon: const Icon(Icons.chevron_left),
               ).withPress(),
-              Text('Page ${index + 1} of ${widget.receipt.pageCount}'),
+              Text(
+                context.personal.index == 0
+                    ? 'Page ${index + 1} of ${widget.receipt.pageCount}'
+                    : context.personal.digits(
+                        '${index + 1} / ${widget.receipt.pageCount}',
+                      ),
+              ),
               IconButton(
-                tooltip: 'Next page',
+                tooltip: context.label('Next page'),
                 onPressed: ready && index + 1 < widget.receipt.pageCount
                     ? () => move(1)
                     : null,

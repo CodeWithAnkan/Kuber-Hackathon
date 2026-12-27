@@ -75,6 +75,7 @@ zero state
 # Markdown documentation
 *.md
 !README.md
+!/docs/hackathon/day-2.md
 
 # Proxy configuration and build
 !/proxy/.env.example

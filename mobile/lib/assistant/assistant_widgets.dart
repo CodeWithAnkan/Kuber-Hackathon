@@ -1,3 +1,7 @@
+import 'personal_language.dart';
+import 'assistant_strings.dart';
+import 'assistant_config.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -78,12 +82,17 @@ class AssistantWelcome extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      LanguagePicker(controller),
+      if (controller.language != AssistantLanguage.english)
+        Text(controller.language.label, style: caption)
+      else
+        LanguagePicker(controller),
       const SizedBox(height: 24),
       const MetalOrb(Icons.auto_awesome),
       const SizedBox(height: 18),
-      const Text(
-        'How can I help\nyou save today?',
+      Text(
+        controller.language != AssistantLanguage.english
+            ? controller.language.tr('ask')
+            : 'How can I help\nyou save today?',
         textAlign: TextAlign.center,
         style: TextStyle(
           color: ice,
@@ -94,7 +103,8 @@ class AssistantWelcome extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 28),
-      const Text('Ask about your finances', style: caption),
+      if (controller.language == AssistantLanguage.english)
+        const Text('Ask about your finances', style: caption),
       const SizedBox(height: 10),
       LayoutBuilder(
         builder: (context, box) {
@@ -102,7 +112,23 @@ class AssistantWelcome extends StatelessWidget {
               box.maxWidth < 270 ||
               MediaQuery.textScalerOf(context).scale(14) > 18;
           final tiles = <Widget>[
-            for (final (icon, label, detail, prompt) in prompts)
+            for (final (icon, label, detail, prompt)
+                in (controller.language == AssistantLanguage.english
+                    ? prompts
+                    : [
+                        for (final entry in [
+                          (Icons.account_balance_wallet_outlined, 'budget'),
+                          (Icons.savings_outlined, 'save'),
+                          (Icons.donut_large, 'spent'),
+                          (Icons.receipt_long_outlined, 'bills'),
+                        ])
+                          (
+                            entry.$1,
+                            controller.language.tr(entry.$2),
+                            controller.language.label,
+                            controller.language.tr(entry.$2),
+                          ),
+                      ]))
               Glass(
                 padding: 14,
                 onTap: () => select(prompt),
@@ -158,13 +184,15 @@ class AssistantWelcome extends StatelessWidget {
         },
       ),
       const SizedBox(height: 18),
-      const Row(
+      Row(
         children: [
-          Icon(Icons.shield_outlined, size: 18, color: silver),
+          const Icon(Icons.shield_outlined, size: 18, color: silver),
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Only approved Personal summaries are shared with Sarvam AI.',
+              controller.language.index == 0
+                  ? 'Only approved Personal summaries are shared with Sarvam AI.'
+                  : controller.language.tr('retention'),
               style: caption,
             ),
           ),
@@ -194,7 +222,7 @@ class UserBubble extends StatelessWidget {
         ),
       ),
       child: Semantics(
-        label: 'You',
+        label: context.personal.index == 0 ? 'You' : context.personal.tr('you'),
         child: SelectableText(
           text,
           style: const TextStyle(
@@ -212,12 +240,14 @@ class ReplyCard extends StatelessWidget {
   const ReplyCard(
     this.text, {
     super.key,
+    this.listenLabel = 'Listen',
     required this.listen,
     required this.reuse,
     required this.cards,
   });
   final String text;
   final List<Widget> cards;
+  final String listenLabel;
   final VoidCallback? listen, reuse;
 
   // Render emphasis and lists as text only. Never open model-generated links.
@@ -270,24 +300,35 @@ class ReplyCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: listen,
                   icon: const Icon(Icons.volume_up_outlined),
-                  label: const Text('Listen'),
+                  label: Text(listenLabel),
                 ),
                 IconButton(
-                  tooltip: 'Copy reply',
+                  tooltip: context.personal.index == 0
+                      ? 'Copy reply'
+                      : MaterialLocalizations.of(context).copyButtonLabel,
                   icon: const Icon(Icons.copy_outlined, size: 19),
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: text));
                     if (context.mounted)
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Reply copied')),
+                        SnackBar(
+                          content: Text(
+                            context.personal.index == 0
+                                ? 'Reply copied'
+                                : context.personal.tr('copied'),
+                          ),
+                        ),
                       );
                   },
                 ),
-                IconButton(
-                  tooltip: 'Review question again',
-                  icon: const Icon(Icons.refresh, size: 20),
-                  onPressed: reuse,
-                ),
+                if (reuse != null)
+                  IconButton(
+                    tooltip: context.personal.index == 0
+                        ? 'Review question again'
+                        : context.personal.tr('reviewLabel'),
+                    icon: const Icon(Icons.refresh, size: 20),
+                    onPressed: reuse,
+                  ),
               ],
             ),
           ],
@@ -309,15 +350,25 @@ class VoicePanel extends StatelessWidget {
     final stage = voice.stage;
     final recording = stage == VoiceStage.recording;
     final playing = stage == VoiceStage.playing || stage == VoiceStage.paused;
-    final title = switch (stage) {
-      VoiceStage.permission => 'Checking microphone…',
-      VoiceStage.recording => 'Listening…',
-      VoiceStage.transcribing => 'Transcribing speech…',
-      VoiceStage.synthesizing => 'Preparing audio…',
-      VoiceStage.playing => 'Kuber AI speaking',
-      VoiceStage.paused => 'Playback paused',
-      _ => 'Finishing…',
-    };
+    final lang = voice.chat.language;
+    final title = lang.index != 0
+        ? lang.tr(switch (stage) {
+            VoiceStage.recording => 'hearing',
+            VoiceStage.transcribing => 'transcribe',
+            VoiceStage.synthesizing => 'audio',
+            VoiceStage.playing => 'playing',
+            VoiceStage.paused => 'pause',
+            _ => 'wait',
+          })
+        : switch (stage) {
+            VoiceStage.permission => 'Checking microphone…',
+            VoiceStage.recording => 'Listening…',
+            VoiceStage.transcribing => 'Transcribing speech…',
+            VoiceStage.synthesizing => 'Preparing audio…',
+            VoiceStage.playing => 'Kuber AI speaking',
+            VoiceStage.paused => 'Playback paused',
+            _ => 'Finishing…',
+          };
     return Column(
       children: [
         Expanded(
@@ -327,7 +378,7 @@ class VoicePanel extends StatelessWidget {
               Text(
                 voice.speaking == null
                     ? 'Saaras v4'
-                    : 'Bulbul v4 Flash · ${voice.chat.language.label}',
+                    : 'Bulbul v4 Flash · ${(voice.playbackLanguage ?? voice.chat.language).label}',
                 style: caption,
                 textAlign: TextAlign.center,
               ),
@@ -346,7 +397,7 @@ class VoicePanel extends StatelessWidget {
               const SizedBox(height: 14),
               if (recording) ...[
                 Text(
-                  '${voice.chat.detect ? 'Auto-detect' : voice.chat.language.label} · ${elapsed(voice.seconds)} / 00:25',
+                  '${voice.chat.detect ? (lang.index == 0 ? 'Auto-detect' : lang.tr('languageVoice')) : voice.chat.language.label} · ${elapsed(voice.seconds)} / 00:25',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -398,8 +449,10 @@ class VoicePanel extends StatelessWidget {
                   backgroundColor: edge,
                 ),
                 const SizedBox(height: 22),
-                const Text(
-                  'Stop to transcribe, then review and edit before sending.',
+                Text(
+                  lang.index == 0
+                      ? 'Stop to transcribe, then review and edit before sending.'
+                      : lang.tr('review'),
                   style: caption,
                   textAlign: TextAlign.center,
                 ),
@@ -426,7 +479,9 @@ class VoicePanel extends StatelessWidget {
                           backgroundColor: edge,
                         ),
                         Text(
-                          '${elapsed(at.inSeconds)} / ${elapsed(voice.duration.inSeconds)}',
+                          lang.digits(
+                            '${elapsed(at.inSeconds)} / ${elapsed(voice.duration.inSeconds)}',
+                          ),
                           style: caption,
                         ),
                       ],
@@ -449,7 +504,7 @@ class VoicePanel extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: voice.transcribe,
                   icon: const Icon(Icons.stop),
-                  label: const Text('Stop'),
+                  label: Text(voice.chat.language.tr('stop')),
                 ),
               if (playing)
                 FilledButton.icon(
@@ -457,12 +512,18 @@ class VoicePanel extends StatelessWidget {
                   icon: Icon(
                     stage == VoiceStage.paused ? Icons.play_arrow : Icons.pause,
                   ),
-                  label: Text(stage == VoiceStage.paused ? 'Resume' : 'Pause'),
+                  label: Text(
+                    voice.chat.language.tr(
+                      stage == VoiceStage.paused ? 'resume' : 'pause',
+                    ),
+                  ),
                 ),
               if (stage != VoiceStage.stopping)
                 OutlinedButton(
                   onPressed: voice.cancel,
-                  child: Text(playing ? 'Stop' : 'Cancel'),
+                  child: Text(
+                    voice.chat.language.tr(playing ? 'stop' : 'cancel'),
+                  ),
                 ),
             ],
           ),

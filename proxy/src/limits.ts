@@ -9,7 +9,7 @@ export class Limits {
   private readonly active = new Map<string, number>();
   private readonly turns = new Map<string, number>();
   private day = -1;
-  private used = { chat: 0, transcribe: 0, speak: 0 };
+  private used = new Map<Operation, number>();
   constructor(
     private daily: Record<Operation, number>,
     private now: () => number,
@@ -78,11 +78,12 @@ export class Limits {
       this.day = day;
       this.devices.clear();
       this.total = 0;
-      this.used = { chat: 0, transcribe: 0, speak: 0 };
+      this.used.clear();
     }
     const count = this.devices.get(subject) ?? 0;
+    const used = this.used.get(op) ?? 0;
     if (
-      this.used[op] >= this.daily[op] ||
+      used >= this.daily[op] ||
       count >= this.deviceLimit ||
       this.total >= this.globalLimit
     )
@@ -96,6 +97,6 @@ export class Limits {
     }
     this.devices.set(subject, count + 1);
     this.total++;
-    this.used[op]++;
+    this.used.set(op, used + 1);
   }
 }

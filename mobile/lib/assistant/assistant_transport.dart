@@ -5,15 +5,35 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'assistant_config.dart';
+import 'assistant_intent.dart' show unsafeReply, safeTranslation;
+import 'assistant_strings.dart';
 import 'assistant_models.dart';
 import 'assistant_tools.dart';
+import 'insights.dart';
+import 'dictation.dart';
 
 /// AssistantDevice owns the session and supplies a renewing transport.
 abstract interface class AssistantTransport {
+  Future<VoiceProposal> dictate(
+    VoiceClip clip,
+    String language, {
+    required bool expense,
+  });
+  Future<Assessment> assess(
+    FinancialSnapshot snapshot, {
+    String language = 'en-IN',
+  });
+  Future<InsightTopic?> intent(String question, String language);
+  Future<String> discuss(
+    Assessment result,
+    String language, {
+    String? question,
+  });
   Future<AssistantSession> redeemSession(String deviceSecret);
   Future<void> revokeSession();
   Future<Transcript> transcribe(VoiceClip clip, String language);
   Future<AssistantReply> chat(ChatTurn request);
+  Future<String> translate(String text, String source, String target);
   Future<SpeechAudio> speak(String text, String language);
   void cancel();
 }
@@ -56,11 +76,34 @@ final class RenewingTransport implements AssistantTransport {
   }
 
   @override
+  Future<VoiceProposal> dictate(
+    VoiceClip clip,
+    String language, {
+    required bool expense,
+  }) => _protected(() => inner.dictate(clip, language, expense: expense));
+  @override
+  Future<Assessment> assess(
+    FinancialSnapshot snapshot, {
+    String language = 'en-IN',
+  }) => _protected(() => inner.assess(snapshot, language: language));
+  @override
+  Future<InsightTopic?> intent(String question, String language) =>
+      _protected(() => inner.intent(question, language));
+  @override
+  Future<String> discuss(
+    Assessment result,
+    String language, {
+    String? question,
+  }) => _protected(() => inner.discuss(result, language, question: question));
+  @override
   Future<AssistantReply> chat(ChatTurn turn) =>
       _protected(() => inner.chat(turn));
   @override
   Future<Transcript> transcribe(VoiceClip clip, String language) =>
       _protected(() => inner.transcribe(clip, language));
+  @override
+  Future<String> translate(String text, String source, String target) =>
+      _protected(() => inner.translate(text, source, target));
   @override
   Future<SpeechAudio> speak(String text, String language) =>
       _protected(() => inner.speak(text, language));
@@ -145,6 +188,100 @@ final class HttpAssistantTransport implements AssistantTransport {
   }
 
   @override
+  Future<VoiceProposal> dictate(
+    VoiceClip clip,
+    String language, {
+    required bool expense,
+  }) async {
+    if (language != AssistantLanguage.detectSpeech) _checkLanguage(language);
+    _checkWav(clip.wav, recording: true);
+    final today = now();
+    final data = await _request(
+      'dictate',
+      clip: clip,
+      body: {'language': language, 'kind': expense ? 'expense' : 'bill'},
+    );
+    _required(data['requestId']);
+    if (language != AssistantLanguage.detectSpeech &&
+        data['languageCode'] != language)
+      throw _bad;
+    return VoiceProposal.parse(data, today, expense: expense);
+  }
+
+  @override
+  Future<Assessment> assess(
+    FinancialSnapshot snapshot, {
+    String language = 'en-IN',
+  }) async {
+    _checkLanguage(language);
+    final data = await _request(
+      'insights/assess',
+      body: {...snapshot.toJson(), 'language': language},
+    );
+    _required(data['requestId']);
+    return Assessment.parse(snapshot, data);
+  }
+
+  @override
+  Future<InsightTopic?> intent(String question, String language) async {
+    _checkLanguage(language);
+    if (question.trim().isEmpty || question.length > 400) throw _invalid;
+    final data = await _request(
+      'insights/intent',
+      body: {'question': question, 'language': language},
+    );
+    _required(data['requestId']);
+    if (data['topic'] == 'none') return null;
+    return InsightTopic.values.firstWhere(
+      (t) => t.name == data['topic'],
+      orElse: () => throw _bad,
+    );
+  }
+
+  @override
+  Future<String> discuss(
+    Assessment result,
+    String language, {
+    String? question,
+  }) async {
+    _checkLanguage(language);
+    if (question != null && (question.trim().isEmpty || question.length > 400))
+      throw _invalid;
+    final data = await _request(
+      'insights/discuss',
+      body: {
+        'language': language,
+        'snapshot': result.snapshot.toJson(),
+        'assessment': result.toJson(),
+        if (question != null) 'question': question,
+      },
+    );
+    _required(data['requestId']);
+    final text = _required(data['text']);
+    bool safe(String value) =>
+        value.length <= 600 &&
+        !unsafeReply(value) &&
+        !RegExp(
+          r'[\p{N}\p{Sc}%\u202a-\u202e\u2066-\u2069]|https?:',
+          unicode: true,
+          caseSensitive: false,
+        ).hasMatch(value);
+    if (data['snapshotId'] != result.snapshot.id || !safe(text)) throw _bad;
+    final selected = AssistantLanguage.fromCode(language)!;
+    if (!selected.matchesScript(text)) {
+      if (selected == AssistantLanguage.english ||
+          !AssistantLanguage.english.matchesScript(text) ||
+          !safeTranslation(text))
+        throw _bad;
+      // Only the vetted qualitative explanation can be sent for translation.
+      final translated = await translate(text, 'en-IN', language);
+      if (!safe(translated) || !selected.matchesScript(translated)) throw _bad;
+      return translated;
+    }
+    return text;
+  }
+
+  @override
   Future<AssistantReply> chat(ChatTurn request) async {
     _checkLanguage(request.language);
     if (request.messages.isEmpty) throw _invalid;
@@ -184,6 +321,22 @@ final class HttpAssistantTransport implements AssistantTransport {
   }
 
   @override
+  Future<String> translate(String text, String source, String target) async {
+    if (source != 'auto') _checkLanguage(source);
+    _checkLanguage(target);
+    if (text.trim().isEmpty || text.length > 1000 || source == target)
+      throw _invalid;
+    final data = await _request(
+      'translate',
+      body: {'text': text, 'source': source, 'target': target},
+    );
+    _required(data['requestId']);
+    final result = _required(data['text']);
+    if (result.length > 1000 || data['target'] != target) throw _invalid;
+    return result;
+  }
+
+  @override
   Future<SpeechAudio> speak(String text, String language) async {
     _checkLanguage(language);
     if (text.trim().isEmpty || text.length > 1000) throw _invalid;
@@ -205,7 +358,7 @@ final class HttpAssistantTransport implements AssistantTransport {
     if (clip != null) {
       request =
           http.AbortableMultipartRequest('POST', url, abortTrigger: stop.future)
-            ..fields['language'] = body!['language'] as String
+            ..fields.addAll(body!.cast<String, String>())
             ..files.add(
               http.MultipartFile.fromBytes(
                 'file',
@@ -237,12 +390,21 @@ final class HttpAssistantTransport implements AssistantTransport {
     final client = createClient();
     _active.add(stop);
     try {
-      final result = await Future.any([
-        _send(client, request, route),
-        stop.future.then<Map<String, dynamic>>((_) {
-          throw const AssistantFailure(FailureCode.cancelled);
-        }),
-      ]).timeout(Duration(seconds: route == 'chat' ? 30 : 20));
+      final result =
+          await Future.any([
+            _send(client, request, route),
+            stop.future.then<Map<String, dynamic>>((_) {
+              throw const AssistantFailure(FailureCode.cancelled);
+            }),
+          ]).timeout(
+            Duration(
+              seconds: route == 'chat'
+                  ? 30
+                  : route == 'translate'
+                  ? 9
+                  : 20,
+            ),
+          );
       return result;
     } on TimeoutException {
       if (!stop.isCompleted) stop.complete();

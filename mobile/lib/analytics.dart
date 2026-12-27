@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -143,15 +146,23 @@ class AnalyticsState extends State<Analytics> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Total ${periods[period]}ly Spending',
+                      context.personal.index == 0
+                          ? 'Total ${periods[period]}ly Spending'
+                          : context.label(periods[period]) +
+                                ' · ' +
+                                context.personal.tr('spent'),
                       style: caption.copyWith(color: ice),
                     ),
-                    Text(range, style: caption),
+                    Text(context.personal.digits(range), style: caption),
                   ],
                 ),
               ),
               if (budget != null)
-                BadgeText(total <= budget ? '● On Track' : '● Over budget'),
+                BadgeText(
+                  context.personal.index == 0
+                      ? (total <= budget ? '● On Track' : '● Over budget')
+                      : '● ${context.personal.tr(total <= budget ? 'track' : 'over')}',
+                ),
             ],
           ),
           _SpendingRing(
@@ -180,13 +191,16 @@ class AnalyticsState extends State<Analytics> {
       final all = await _activeRows();
       if (!mounted || all == null) return;
       final (:groups, :total, current: _) = breakdown(all);
-      final title = '${periods[period]}ly spending';
+      final title = context.personal.index == 0
+          ? '${periods[period]}ly spending'
+          : context.label(periods[period]) + ' · ' + context.label('Spending');
       final Object payload = switch (format) {
         ShareFormat.text => [
           'Kuber • $title',
-          range,
-          'Spent: ${money(total)}',
-          for (final e in groups) '${titleCase(e.key)}: ${money(e.value)}',
+          context.personal.digits(range),
+          "${context.label('Spent')}: ${context.cash(total)}",
+          for (final e in groups)
+            '${context.tag(titleCase(e.key))}: ${context.cash(e.value)}',
         ].join('\n'),
         ShareFormat.image => await spendingPng(
           context,
@@ -216,8 +230,15 @@ class AnalyticsState extends State<Analytics> {
 
   void _shareError(String message) {
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.personal.index == 0
+                ? message
+                : context.personal.tr('error'),
+          ),
+        ),
+      );
     }
   }
 
@@ -229,7 +250,7 @@ class AnalyticsState extends State<Analytics> {
         child: _failed
             ? TextButton(
                 onPressed: () => setState(load),
-                child: const Text('Retry analytics'),
+                child: Text(context.label('Retry analytics')),
               ).withPress()
             : const CircularProgressIndicator(),
       );
@@ -274,7 +295,7 @@ class AnalyticsState extends State<Analytics> {
           if (_failed)
             TextButton(
               onPressed: () => setState(load),
-              child: const Text('Retry analytics'),
+              child: Text(context.label('Retry analytics')),
             ).withPress(),
           const SizedBox(height: 16),
           _summaryCard(top, total),
@@ -285,8 +306,11 @@ class AnalyticsState extends State<Analytics> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
-                      child: Text('Spending Trend', style: heading),
+                    Expanded(
+                      child: Text(
+                        context.label('Spending Trend'),
+                        style: heading,
+                      ),
                     ),
                     if (delta != null)
                       Flexible(
@@ -296,13 +320,23 @@ class AnalyticsState extends State<Analytics> {
                               ? Duration.zero
                               : _motion,
                           curve: Curves.easeInOutCubic,
-                          builder: (_, n, _) =>
-                              BadgeText('${n > 0 ? "+" : ""}$n% vs last $span'),
+                          builder: (_, n, _) => BadgeText(
+                            context.personal.index == 0
+                                ? '${n > 0 ? "+" : ""}$n% vs last $span'
+                                : context.personal.digits(
+                                    '${n > 0 ? "+" : ""}$n% · ${context.personal.tr('before')}',
+                                  ),
+                          ),
                         ),
                       ),
                   ],
                 ),
-                Text('This $span vs. last $span', style: caption),
+                Text(
+                  context.personal.index == 0
+                      ? 'This $span vs. last $span'
+                      : context.words('now before'),
+                  style: caption,
+                ),
                 const SizedBox(height: 18),
                 SizedBox(
                   height: 122,
@@ -332,11 +366,30 @@ class AnalyticsState extends State<Analytics> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    for (final name in [
-                      ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
-                      ['W1', 'W2', 'W3', 'W4+'],
-                      ['Jan', 'Apr', 'Jul', 'Oct', 'Dec'],
-                    ][period])
+                    for (final name
+                        in context.personal.index == 0
+                            ? [
+                                ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+                                ['W1', 'W2', 'W3', 'W4+'],
+                                ['Jan', 'Apr', 'Jul', 'Oct', 'Dec'],
+                              ][period]
+                            : [
+                                [
+                                  for (var i = 1; i <= 7; i++)
+                                    MaterialLocalizations.of(context)
+                                        .narrowWeekdays[i % 7],
+                                ],
+                                [
+                                  for (var i = 1; i <= 4; i++)
+                                    context.personal.digits(
+                                      '$i${i == 4 ? "+" : ""}',
+                                    ),
+                                ],
+                                [
+                                  for (final i in [1, 4, 7, 10, 12])
+                                    context.personal.digits('$i'),
+                                ],
+                              ][period])
                       Text(name, style: caption),
                   ],
                 ),
@@ -360,7 +413,11 @@ class AnalyticsState extends State<Analytics> {
                               ),
                           const SizedBox(width: 6),
                           Text(
-                            '${current ? "This" : "Last"} $span',
+                            context.personal.index == 0
+                                ? '${current ? "This" : "Last"} $span'
+                                : context.personal.tr(
+                                    current ? 'now' : 'before',
+                                  ),
                             style: caption,
                           ),
                         ],
@@ -394,7 +451,7 @@ class AnalyticsState extends State<Analytics> {
                             if (icon == Icons.bolt_outlined && peak != null)
                               Expanded(
                                 child: Text(
-                                  shortDate(DateTime.parse(peak.key)),
+                                  context.personal.date(peak.key),
                                   style: caption,
                                   textAlign: TextAlign.end,
                                 ),
@@ -402,7 +459,7 @@ class AnalyticsState extends State<Analytics> {
                           ],
                         ),
                         const SizedBox(height: 15),
-                        Text(label, style: caption),
+                        Text(context.label(label), style: caption),
                         FittedBox(
                           child: _Count(
                             price,
@@ -422,22 +479,30 @@ class AnalyticsState extends State<Analytics> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
-                      child: Text('Top Spending Categories', style: heading),
+                    Expanded(
+                      child: Text(
+                        context.label('Top Spending Categories'),
+                        style: heading,
+                      ),
                     ),
                     _Count(
                       groups.length,
                       format: (n) => n > visibleCount
-                          ? '$visibleCount of $n'
+                          ? context.personal.index == 0
+                                ? '$visibleCount of $n'
+                                : context.personal.digits('$visibleCount / $n')
                           : '$n active',
                       style: caption,
                     ),
                   ],
                 ),
                 if (groups.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 18),
-                    child: Text('No expenses in this period.', style: caption),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Text(
+                      context.label('No expenses in this period.'),
+                      style: caption,
+                    ),
                   ),
                 for (var i = 0; i < visibleCount; i++)
                   Column(
@@ -473,13 +538,16 @@ class AnalyticsState extends State<Analytics> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          titleCase(groups[i].key),
+                                          context.tag(titleCase(groups[i].key)),
                                           style: heading.copyWith(fontSize: 16),
                                         ),
                                         _Count(
                                           (groups[i].value * 100 / total)
                                               .round(),
-                                          format: (n) => '$n% of total',
+                                          format: (n) =>
+                                              context.personal.index == 0
+                                              ? '$n% of total'
+                                              : "${context.personal.tr('total')} · ${context.personal.digits('$n%')}",
                                           style: caption,
                                         ),
                                       ],
@@ -573,7 +641,15 @@ class _CategoryDetails extends StatelessWidget {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '${entry.billId == null ? "Expense" : "Paid bill"} \u00b7 ${displayDate(entry.date)}',
+                            context.personal.index == 0
+                                ? '${entry.billId == null ? "Expense" : "Paid bill"} \u00b7 ${displayDate(entry.date)}'
+                                : context.label(
+                                        entry.billId == null
+                                            ? 'Expense'
+                                            : 'Paid bill',
+                                      ) +
+                                      ' · ' +
+                                      context.personal.date(entry.date),
                             style: caption,
                           ),
                         ],
@@ -586,7 +662,7 @@ class _CategoryDetails extends StatelessWidget {
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(money(entry.paise)),
+                        child: Text(context.cash(entry.paise)),
                       ),
                     ),
                   ],
@@ -741,7 +817,7 @@ class _SpendingRingState extends State<_SpendingRing> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Spent', style: caption),
+                      Text(context.label('Spent'), style: caption),
                       const SizedBox(height: 6),
                       FittedBox(
                         key: const Key('analytics-total'),
@@ -754,7 +830,11 @@ class _SpendingRingState extends State<_SpendingRing> {
                       if (budget != null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          'of ${money(budget)} budget',
+                          context.personal.index == 0
+                              ? 'of ${money(budget)} budget'
+                              : context.personal.tr('budget') +
+                                    ' ' +
+                                    context.cash(budget),
                           textAlign: TextAlign.center,
                           style: caption.copyWith(fontSize: 12),
                         ),
@@ -783,7 +863,7 @@ class _SpendingRingState extends State<_SpendingRing> {
                                 Align(
                                   alignment: Alignment(slice.corner.dx, 0),
                                   child: Text(
-                                    '● ${titleCase(name)}',
+                                    '● ${context.tag(titleCase(name))}',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: caption.copyWith(
@@ -798,7 +878,9 @@ class _SpendingRingState extends State<_SpendingRing> {
                                   alignment: Alignment(slice.corner.dx, 0),
                                   fit: BoxFit.scaleDown,
                                   child: Text(
-                                    '${(slice.share * 100).round()}% · ${money(slice.value)}',
+                                    context.personal.digits(
+                                      '${(slice.share * 100).round()}% · ${context.cash(slice.value)}',
+                                    ),
                                     style: caption.copyWith(color: ice),
                                   ),
                                 ),
@@ -946,7 +1028,10 @@ class _Count extends StatelessWidget {
     tween: IntTween(begin: value, end: value),
     duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _motion,
     curve: Curves.easeInOutCubic,
-    builder: (_, n, _) => Text(format(n), style: style),
+    builder: (_, n, _) => Text(
+      format == money ? context.cash(n) : context.personal.digits(format(n)),
+      style: style,
+    ),
   );
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
+import 'assistant/personal_language.dart';
 
 enum ShareFormat { text, image }
 
@@ -17,11 +18,11 @@ Future<ShareFormat?> chooseShareFormat(BuildContext context) =>
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
-            const Text('Share spending summary', style: heading),
+            Text(context.label('Share spending summary'), style: heading),
             const SizedBox(height: 16),
             ListTile(
               leading: const Icon(Icons.notes_rounded),
-              title: const Text('Share as Text'),
+              title: Text(context.label('Share as Text')),
               onTap: () => Navigator.pop(context, ShareFormat.text),
             ).withPress(),
             const SizedBox(height: 8),
@@ -42,7 +43,7 @@ Future<ShareFormat?> chooseShareFormat(BuildContext context) =>
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
                   leading: const Icon(Icons.image_outlined),
-                  title: const Text('Share as Image'),
+                  title: Text(context.label('Share as Image')),
                   trailing: const Icon(
                     Icons.auto_awesome,
                     color: ice,

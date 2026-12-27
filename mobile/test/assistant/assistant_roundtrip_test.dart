@@ -14,6 +14,8 @@ import 'package:kuberai_mobile/assistant/assistant_device.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/ledger.dart';
 
+import 'package:kuberai_mobile/assistant/assistant_strings.dart';
+
 import 'assistant_controller_test.dart' show TestStore;
 
 void main() {
@@ -21,6 +23,9 @@ void main() {
   late AssistantController c;
   late TestStore store;
   late List<Map> sent;
+  final translations = <Map>[];
+  var translation = 'How can I reduce my expenses?';
+  var answer = 'Reviewed.';
   late List<AssistantToolCall> calls;
   const month = AssistantToolCall(
     'm',
@@ -61,11 +66,20 @@ void main() {
             return json({'accessToken': 'test', 'expiresIn': 900});
           if (request.headers['authorization'] != 'Bearer test')
             throw StateError('missing bearer');
+          if (request.url.path.endsWith('/translate')) {
+            final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
+            translations.add(body);
+            return json({
+              'requestId': 'hint',
+              'target': body['target'],
+              'text': translation,
+            });
+          }
           sent.add(jsonDecode(utf8.decode(request.bodyBytes)));
           final hasCall = calls.isNotEmpty;
           final message = hasCall
               ? AssistantMessage(null, calls: [calls.removeAt(0)])
-              : AssistantMessage('Reviewed.');
+              : AssistantMessage(answer);
           return json({
             'requestId': 'reply',
             'assistantMessage': message.toJson(),
@@ -103,6 +117,9 @@ void main() {
       DateTime(2026, 11, 1),
       tags: ['dining'],
     );
+    translations.clear();
+    translation = 'How can I reduce my expenses?';
+    answer = 'Reviewed.';
     sent = [];
     calls = [month];
     store = TestStore();
@@ -111,6 +128,160 @@ void main() {
     await c.enable(consentGranted: true);
   }
 
+  test('Romanized advice can use a safe optional hint while retaining the question', () async {
+    await setup();
+    calls = [];
+    const query = 'Bachat kaise badhaun?';
+    expect(await c.send(query), isTrue);
+    expect(translations.single['text'], query);
+    expect(
+      sent.single['messages'].single['content'],
+      contains('Language hint:'),
+    );
+    expect(c.exchanges.single.question, query);
+  });
+  test('mixed language uses one optional hint, never the replacement or past context', () async {
+    await setup();
+    calls = [];
+    const query = 'আমার spending কমানোর উপায় কী?';
+    expect(await c.send(query), isTrue);
+    expect(translations.single, {
+      'source': 'auto',
+      'target': 'en-IN',
+      'text': query,
+    });
+    expect(
+      sent.single['messages'].single['content'],
+      query + '\nLanguage hint: ' + translation,
+    );
+    expect(c.exchanges.single.question, query);
+    translation = 'Spend ₹99';
+    expect(await c.send(query), isTrue);
+    expect(sent.last['messages'].single['content'], query);
+    expect(await c.send('আমার budget ₹200?'), isTrue);
+    expect(translations, hasLength(2));
+  });
+  test(
+    'localizes figure-free English explanations and rejects changed facts',
+    () async {
+      await setup();
+      calls = [];
+      await c.setLanguage(AssistantLanguage.tamil);
+      answer = 'Review your optional purchases first.';
+      translation = 'முதலில் விருப்பச் செலவுகளைப் பாருங்கள்.';
+      await c.send('Help me spend less');
+      expect(c.answer, translation);
+      expect(translations.single, {
+        'text': answer,
+        'source': 'en-IN',
+        'target': 'ta-IN',
+      });
+      translation = '₹500';
+      await c.send('Help me plan');
+      expect(c.answer, answer);
+    },
+  );
+  test(
+    'a translated hint cannot propose an expense or leak a fabricated receipt',
+    () async {
+      await setup();
+      calls = [
+        const AssistantToolCall(
+          'x',
+          'propose_expenses',
+          '{"date":"2026-12-22","items":[{"category":"dining","description":"Tea","amountPaise":1500}]}',
+        ),
+      ];
+      expect(await c.send('আমার spending কমানোর উপায় কী?'), isFalse);
+      expect(c.exchanges, isEmpty);
+      expect(c.drafts, isEmpty);
+      expect((await ledger.overview(DateTime(2026, 12))).spent, 12345);
+    },
+  );
+  for (final lang in AssistantLanguage.values) {
+    test('consented categories and private unpaid bill ${lang.code}', () async {
+      await setup();
+      await c.setLanguage(lang);
+      await ledger.add('Private electricity', 8799, DateTime(2026, 12, 26));
+      await ledger.spend(
+        'Movie',
+        5300,
+        DateTime(2026, 12, 2),
+        tags: ['Entertainment'],
+      );
+      await ledger.spend('Other', 900, DateTime(2026, 12, 3), tags: ['other']);
+      await ledger.spend(
+        'Hidden',
+        700,
+        DateTime(2026, 12, 4),
+        tags: ['Secret category'],
+      );
+      await ledger.setLimit(DateTime(2026, 12), 'entertainment', 7000);
+      for (final tool in [
+        'get_category_breakdown',
+        'get_budget_status',
+        'get_outstanding_summary',
+      ]) {
+        calls = [
+          AssistantToolCall(
+            't',
+            tool,
+            tool == 'get_outstanding_summary' ? '{}' : '{"month":"2026-12"}',
+          ),
+        ];
+        final ready = nextConsent();
+        final future = c.send(
+          lang.tr(
+            tool == 'get_outstanding_summary'
+                ? 'bills'
+                : tool == 'get_budget_status'
+                ? 'budget'
+                : 'category',
+          ),
+        );
+        final consent = await ready;
+        expect(consent.preview, isNot(contains('Private')));
+        expect(consent.preview, isNot(contains('secret category')));
+        c.decide(consent, true);
+        expect(await future, isTrue, reason: c.notice);
+        final display = c.exchanges.last.content.reports.single.data;
+        if (tool == 'get_outstanding_summary') {
+          expect(display['bills'].single['due'], '2026-12-26');
+          expect(display['bills'].single['label'], 'Private electricity');
+          expect(display['bills'].single['amount'], 8799);
+          expect(c.answer, isNot(contains('Private electricity')));
+        } else {
+          final rows = display['categories'] as List;
+          final cinema = rows.singleWhere(
+            (e) => e['category'] == 'entertainment',
+          );
+          expect(cinema['spentPaise'], 5300);
+          expect(
+            cinema['limitPaise'],
+            tool == 'get_budget_status' ? 7000 : null,
+          );
+          expect(
+            cinema['remainingPaise'],
+            tool == 'get_budget_status' ? 1700 : null,
+          );
+          expect(
+            rows.singleWhere((e) => e['category'] == 'other')['spentPaise'],
+            900,
+          );
+          expect(
+            rows.singleWhere(
+              (e) => e['category'] == 'secret category',
+            )['spentPaise'],
+            700,
+          );
+        }
+        expect(c.answer, isNot(contains(tool)));
+      }
+      expect(jsonEncode(sent), isNot(contains('Private electricity')));
+      expect(jsonEncode(sent), isNot(contains('secret category')));
+      expect(translations, isEmpty);
+    });
+  }
   bool screenOwnsController = false;
   tearDown(() async {
     if (!screenOwnsController) c.dispose();
@@ -142,7 +313,7 @@ void main() {
     c.dispose();
     c = create();
     await c.load();
-    expect(c.exchanges.single.answer, 'Reviewed.');
+    expect(c.exchanges.single.answer, contains('Spent'));
     await c.send('Next');
     expect(sent.last['messages'], [
       {'role': 'user', 'content': 'Next'},
@@ -186,20 +357,23 @@ void main() {
     expect(sent.last['messages'].last['content'], plan.preview);
     expect(c.summaries.values.single, hasLength(2));
   });
-  test('draft uses status only and never writes', () async {
-    await setup();
-    calls = [
-      const AssistantToolCall(
-        'd',
-        'propose_expenses',
-        '{"date":"2026-12-22","items":[{"category":"dining","description":"Tea","amountPaise":500}]}',
-      ),
-    ];
-    expect(await c.send('Tea'), isTrue);
-    expect(sent.last['messages'].last['content'], '{"status":"draft_ready"}');
-    expect(c.drafts.values.single.single.totalPaise, 500);
-    expect((await ledger.overview(DateTime(2026, 12))).spent, 12345);
-  });
+  test(
+    'validated draft ends locally without a second request or a write',
+    () async {
+      await setup();
+      calls = [
+        const AssistantToolCall(
+          'd',
+          'propose_expenses',
+          '{"date":"2026-12-22","items":[{"category":"dining","description":"Tea","amountPaise":500}]}',
+        ),
+      ];
+      expect(await c.send('Purchased a snack for ₹5'), isTrue);
+      expect(sent, hasLength(1));
+      expect(c.drafts.values.single.single.totalPaise, 500);
+      expect((await ledger.overview(DateTime(2026, 12))).spent, 12345);
+    },
+  );
   test('duplicate signature rejected before another decision', () async {
     await setup();
     calls.add(AssistantToolCall('other', month.name, month.arguments));
@@ -249,9 +423,9 @@ void main() {
         'What are my current expenses?',
       );
       await tester.pump();
-      await tester.tap(find.byTooltip('Review message'));
+      await tester.tap(find.byTooltip('Send'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Send'));
+
       await tester.pumpAndSettle();
       expect(find.text('₹123.45'), findsOneWidget);
       expect(sent, hasLength(1));
@@ -261,7 +435,7 @@ void main() {
       await tester.tap(choice);
       await tester.pumpAndSettle();
       expect(sent, hasLength(2));
-      expect(find.text('Reviewed.'), findsOneWidget);
+      if (!allow) expect(find.text('Reviewed.'), findsOneWidget);
       expect(find.text('₹123.45'), allow ? findsOneWidget : findsNothing);
       expect(await c.device.history.load(), hasLength(1));
       await tester.pumpWidget(const SizedBox.shrink());

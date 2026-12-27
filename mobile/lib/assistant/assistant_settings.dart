@@ -1,3 +1,6 @@
+import 'assistant_strings.dart';
+import 'assistant_tools.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../carbon.dart';
@@ -46,59 +49,97 @@ class AssistantSettings extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('LANGUAGE & VOICE', style: caption),
+      Text(
+        controller.language == AssistantLanguage.english
+            ? 'LANGUAGE & VOICE'
+            : controller.language.tr('languageVoice'),
+        style: caption,
+      ),
       const SizedBox(height: 10),
       Glass(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Reply language', style: heading),
+            Text(controller.language.tr('language'), style: heading),
             const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: controller.autoReply,
+              onChanged: controller.setAutoReply,
+              title: Text(controller.language.tr('auto')),
+            ),
             LanguagePicker(controller),
+            ExpansionTile(
+              title: Text(controller.language.tr('save')),
+              children: [
+                for (final key in discretionaryCategories)
+                  CheckboxListTile(
+                    value: !controller.excluded.contains(key),
+                    onChanged: (v) => controller.exclude(key, v != true),
+                    title: Text(
+                      controller.language.tr('cut') +
+                          ' · ' +
+                          controller.language.tr(key),
+                    ),
+                  ),
+              ],
+            ),
             const Divider(color: edge),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Detect speech language'),
-              subtitle: const Text(
-                'Only for transcription. Replies use your chosen language.',
-                style: caption,
-              ),
+              title: Text(controller.language.tr('languageVoice')),
+
               value: controller.detect,
               onChanged: controller.setDetection,
             ),
-            const Text(
-              'Tap Listen on a reply to share it with Bulbul for playback.',
+            Text(
+              controller.language != AssistantLanguage.english
+                  ? controller.language.tr('speak')
+                  : 'Tap Listen on a reply to share it with Bulbul for playback.',
               style: caption,
             ),
           ],
         ),
       ),
       const SizedBox(height: 24),
-      const Text('PRIVACY & DATA', style: caption),
+      Text(
+        controller.language == AssistantLanguage.english
+            ? 'PRIVACY & DATA'
+            : controller.language.tr('privacy'),
+        style: caption,
+      ),
       const SizedBox(height: 10),
       Glass(
         padding: 6,
         child: Column(
           children: [
-            const ListTile(
-              leading: Icon(Icons.shield_outlined),
-              title: Text('Personal only'),
+            ListTile(
+              leading: const Icon(Icons.shield_outlined),
+              title: Text(
+                controller.language == AssistantLanguage.english
+                    ? 'Personal only'
+                    : controller.language.tr('privacy'),
+              ),
               subtitle: Text(
-                'Each question starts fresh. Kuber asks before sharing each summary. Up to 20 completed exchanges stay on this device.',
+                controller.language != AssistantLanguage.english
+                    ? controller.language.tr('retention')
+                    : 'Each question starts fresh. Kuber asks before sharing each summary. Up to 20 completed exchanges stay on this device.',
                 style: caption,
               ),
             ),
             const Divider(color: edge),
             ListTile(
               leading: const Icon(Icons.delete_sweep_outlined),
-              title: const Text('Clear conversation history'),
+              title: Text(controller.language.tr('clearHistory')),
               onTap: clear,
             ),
             ListTile(
               leading: const Icon(Icons.logout),
-              title: const Text('Revoke access and disable'),
-              subtitle: const Text(
-                'Clears local AI history and ends this device’s session.',
+              title: Text(controller.language.tr('disable')),
+              subtitle: Text(
+                controller.language != AssistantLanguage.english
+                    ? controller.language.tr('clearDetail')
+                    : 'Clears local AI history and ends this device’s session.',
                 style: caption,
               ),
               onTap: disable,
@@ -107,8 +148,8 @@ class AssistantSettings extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 22),
-      const Text(
-        'Powered by Sarvam AI',
+      Text(
+        controller.language.index == 0 ? 'Powered by Sarvam AI' : 'Sarvam AI',
         style: caption,
         textAlign: TextAlign.center,
       ),

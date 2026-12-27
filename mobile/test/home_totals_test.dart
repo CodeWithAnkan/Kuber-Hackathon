@@ -214,46 +214,6 @@ void main() {
     totals(45000, 3234, today: 1234);
   });
 
-  testWidgets('Family switches only animate changed Personal totals', (
-    tester,
-  ) async {
-    final ledger = await openHome(tester);
-    final now = DateTime.now();
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(LedgerScreen)),
-      listen: false,
-    );
-    final overview = overviewProvider((ledger, DateTime(now.year, now.month)));
-    await tester.tap(find.byTooltip('Calendar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Home'));
-    await tester.pumpAndSettle();
-    await ledger.spend('Lunch', 5000, now);
-    await ledger.add('Electricity', 45000, null);
-    container.invalidate(overview);
-    await tester.pumpAndSettle();
-    totals(45000, 6234);
-
-    var spent = 6234;
-    for (final added in [0, 2000, 0]) {
-      await tester.tap(find.text('Family'));
-      await tester.pumpAndSettle();
-      if (added > 0) {
-        await ledger.spend('Tea', added, now);
-        container.invalidate(overview);
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.text('Personal'));
-      await tester.pump();
-      totals(45000, spent);
-      await tester.pump(half);
-      totals(45000, spent + added ~/ 2);
-      spent += added;
-      await tester.pumpAndSettle();
-      totals(45000, spent);
-    }
-  });
-
   testWidgets(
     'Home keeps the same navigation bar while the keyboard opens and closes',
     (tester) async {

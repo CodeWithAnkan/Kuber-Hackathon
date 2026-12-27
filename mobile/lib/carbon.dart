@@ -1,3 +1,5 @@
+import 'assistant/personal_language.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show SynchronousFuture, listEquals;
@@ -195,8 +197,8 @@ class RupeeField extends StatelessWidget {
       style: style,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
-        labelText: label,
-        helperText: helperText,
+        labelText: context.label(label),
+        helperText: helperText == null ? null : context.label(helperText!),
         prefixText: '₹ ',
         prefixStyle: style,
         errorMaxLines: 2,
@@ -234,7 +236,7 @@ class FormActions extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
             ),
           ),
-          child: Text(cancelLabel),
+          child: Text(context.label(cancelLabel)),
         ).withPress(),
         const SizedBox(width: 12),
       ],
@@ -246,7 +248,7 @@ class FormActions extends StatelessWidget {
           ),
           onPressed: saving ? null : onSave,
           child: Text(
-            saving ? 'Saving…' : label,
+            context.label(saving ? 'Saving…' : label),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
@@ -312,7 +314,7 @@ class LedgerDialog extends StatelessWidget {
                     Semantics(
                       namesRoute: true,
                       header: true,
-                      child: Text(title, style: heading),
+                      child: Text(context.label(title), style: heading),
                     ),
                     const SizedBox(height: 18),
                     content,
@@ -595,7 +597,7 @@ class Segments extends StatelessWidget {
                         },
                         child: FittedBox(
                           child: Text(
-                            labels[i],
+                            context.label(labels[i]),
                             style: TextStyle(
                               fontSize: compact ? 13 : 15,
                               color: (position - i).abs() <= .5 ? coal : silver,
@@ -693,7 +695,7 @@ class IceNav extends StatelessWidget {
                     ? Padding(
                         padding: const EdgeInsets.only(left: 8),
                         child: Text(
-                          labels[i],
+                          context.label(labels[i]),
                           style: const TextStyle(
                             color: ice,
                             fontSize: 13,
@@ -716,7 +718,7 @@ class IceNav extends StatelessWidget {
                           selected: index == i,
                           button: true,
                           child: Tooltip(
-                            message: labels[i],
+                            message: context.label(labels[i]),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(40),
                               splashFactory: NoSplash.splashFactory,
@@ -787,15 +789,18 @@ class AddExpenseButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
-    child: const Text('Add expense'),
+    child: Text(context.label('Add expense')),
   ).withPress();
 }
 
-String tagCaption(Iterable<String> tags, String kind) =>
-    [...tags.map(titleCase), kind].join('  ·  ');
+String tagCaption(BuildContext context, Iterable<String> tags, String kind) => [
+  ...tags.map((t) => context.tag(titleCase(t))),
+  context.label(kind),
+].join('  ·  ');
 
-String expenseCaption(Expense entry) {
+String expenseCaption(BuildContext context, Expense entry) {
   final label = tagCaption(
+    context,
     entry.tags.isEmpty ? [entry.category] : entry.tags,
     entry.billId == null ? 'Expense' : 'Bill paid',
   );
@@ -820,20 +825,25 @@ class TransactionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopupMenuButton<TransactionAction>(
-    tooltip: 'Actions for $name',
+    tooltip: context.personal.index == 0
+        ? 'Actions for $name'
+        : '${MaterialLocalizations.of(context).moreButtonTooltip} · $name',
     icon: const Icon(Icons.more_vert, color: silver),
     onSelected: onAction,
     itemBuilder: (context) => [
-      const PressMenuItem(value: TransactionAction.edit, child: Text('Edit')),
+      PressMenuItem(
+        value: TransactionAction.edit,
+        child: Text(context.label('Edit')),
+      ),
       if (paidBill)
-        const PressMenuItem(
+        PressMenuItem(
           value: TransactionAction.undoPayment,
-          child: Text('Undo payment'),
+          child: Text(context.label('Undo payment')),
         ),
       PressMenuItem(
         value: TransactionAction.delete,
         child: Text(
-          'Delete',
+          context.label('Delete'),
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
       ),
@@ -861,7 +871,7 @@ class ExpenseLine extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 5),
-            Text(expenseCaption(entry), style: caption),
+            Text(expenseCaption(context, entry), style: caption),
           ],
         ),
       ),
@@ -870,7 +880,7 @@ class ExpenseLine extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 105),
         child: FittedBox(
           child: Text(
-            '-${money(entry.paise)}',
+            '-${context.cash(entry.paise)}',
             style: heading.copyWith(fontSize: 16),
           ),
         ),
@@ -1153,7 +1163,7 @@ class LedgerAmount extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget amount(int value) => FittedBox(
       fit: BoxFit.scaleDown,
-      child: Text(money(value), style: style),
+      child: Text(context.cash(value), style: style),
     );
 
     if (MediaQuery.disableAnimationsOf(context)) return amount(paise);

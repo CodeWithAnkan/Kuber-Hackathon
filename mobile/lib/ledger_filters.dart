@@ -39,6 +39,21 @@ class LedgerFilters {
     ?receipt,
   ];
 
+  List<String> displayLabels(BuildContext context) =>
+      context.personal.index == 0
+      ? labels
+      : [
+          ...kinds.map(context.label),
+          ...names,
+          ...tags.map(context.tag),
+          if (untagged) context.label('Untagged'),
+          if (range != null)
+            '${context.label(_fields[field]!)} · ${context.personal.digits(shortDate(range!.start))} – ${context.personal.digits(shortDate(range!.end))}',
+          if (min != null) '${context.label('Minimum')} ${context.cash(min!)}',
+          if (max != null) '${context.label('Maximum')} ${context.cash(max!)}',
+          for (final v in [due, repeat, receipt])
+            if (v != null) context.label(v),
+        ];
   bool accepts(LedgerRow row, DateTime today) {
     if (kinds.isNotEmpty && !kinds.contains(row.kind)) return false;
     if (names.isNotEmpty && !names.contains(row.name)) return false;
@@ -144,6 +159,7 @@ class _FiltersPageState extends State<_FiltersPage> {
     List<String> options,
     Set<String> selected,
   ) async {
+    String display(String raw) => title == 'Tags' ? context.tag(raw) : raw;
     var query = '';
     final picked = Set.of(selected);
     final result = await showModalBottomSheet<Set<String>>(
@@ -154,7 +170,11 @@ class _FiltersPageState extends State<_FiltersPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) {
           final visible = options
-              .where((s) => s.toLowerCase().contains(query))
+              .where(
+                (s) =>
+                    s.toLowerCase().contains(query) ||
+                    display(s).toLowerCase().contains(query),
+              )
               .toList();
           return Padding(
             padding: EdgeInsets.fromLTRB(
@@ -169,7 +189,9 @@ class _FiltersPageState extends State<_FiltersPage> {
                 children: [
                   TextField(
                     decoration: InputDecoration(
-                      hintText: 'Search $title',
+                      hintText: context.personal.index == 0
+                          ? 'Search $title'
+                          : MaterialLocalizations.of(context).searchFieldLabel,
                       prefixIcon: const Icon(Icons.search),
                     ),
                     onChanged: (s) =>
@@ -184,7 +206,7 @@ class _FiltersPageState extends State<_FiltersPage> {
                         return CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            item,
+                            display(item),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -200,12 +222,16 @@ class _FiltersPageState extends State<_FiltersPage> {
                     children: [
                       TextButton(
                         onPressed: () => update(picked.clear),
-                        child: const Text('Clear'),
+                        child: Text(context.label('Clear')),
                       ).withPress(),
                       const Spacer(),
                       FilledButton(
                         onPressed: () => Navigator.pop(ctx, picked),
-                        child: Text('Done (${picked.length})'),
+                        child: Text(
+                          context.personal.index == 0
+                              ? 'Done (${picked.length})'
+                              : '${context.personal.tr('ready')} (${context.personal.digits('${picked.length}')})',
+                        ),
                       ).withPress(),
                     ],
                   ),
@@ -230,7 +256,7 @@ class _FiltersPageState extends State<_FiltersPage> {
       firstDate: DateTime(1900),
       lastDate: DateTime(2200, 12, 31),
       initialDateRange: draft.range,
-      saveText: 'Apply',
+      saveText: context.label('Apply'),
     );
     if (mounted && result != null) setState(() => draft.range = result);
   }
@@ -240,7 +266,7 @@ class _FiltersPageState extends State<_FiltersPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: heading.copyWith(fontSize: 16)),
+        Text(context.label(title), style: heading.copyWith(fontSize: 16)),
         const SizedBox(height: 10),
         child,
       ],
@@ -256,7 +282,7 @@ class _FiltersPageState extends State<_FiltersPage> {
     children: [
       for (final text in options)
         FilterChip(
-          label: Text(text),
+          label: Text(context.label(text)),
           selected: active(text),
           showCheckmark: false,
           selectedColor: ice,
@@ -266,19 +292,24 @@ class _FiltersPageState extends State<_FiltersPage> {
     ],
   );
 
-  Widget selector(String label, List<String> options, Set<String> selected) =>
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(label),
-        subtitle: Text(
-          selected.isEmpty ? 'Any' : selected.join(', '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: caption,
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => choose(label.toLowerCase(), options, selected),
-      ).withPress();
+  Widget selector(
+    String label,
+    List<String> options,
+    Set<String> selected,
+  ) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(context.label(label)),
+    subtitle: Text(
+      selected.isEmpty
+          ? (context.personal.index == 0 ? 'Any' : context.personal.tr('all'))
+          : (label == 'Tags' ? selected.map(context.tag) : selected).join(', '),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: caption,
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => choose(label.toLowerCase(), options, selected),
+  ).withPress();
 
   @override
   Widget build(BuildContext context) {
@@ -302,8 +333,13 @@ class _FiltersPageState extends State<_FiltersPage> {
         end: DateTime(today.year, 12, 31),
       ),
     };
-    int? amount(String raw) =>
-        RegExp(r'^0+(\.0{1,2})?$').hasMatch(raw.trim()) ? 0 : parsePaise(raw);
+    int? amount(String input) {
+      final raw = asciiDigits(input);
+      return RegExp(r'^0+(\.0{1,2})?$').hasMatch(raw.trim())
+          ? 0
+          : parsePaise(raw);
+    }
+
     draft.min = amount(low.text);
     draft.max = amount(high.text);
     final error =
@@ -317,19 +353,23 @@ class _FiltersPageState extends State<_FiltersPage> {
       widget.rows,
       widget.query,
       filters: draft,
+      displayTag: context.tag,
     ).length;
     Widget input(String label, TextEditingController controller) => Expanded(
       child: TextField(
         controller: controller,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(labelText: label, prefixText: '₹ '),
+        decoration: InputDecoration(
+          labelText: context.label(label),
+          prefixText: '₹ ',
+        ),
         onChanged: (_) => setState(() {}),
       ),
     );
     return Scaffold(
       appBar: AppBar(
         leading: appBackButton(context),
-        title: const Text('Filters'),
+        title: Text(context.label('Filters')),
         actions: [
           TextButton(
             onPressed: () => setState(() {
@@ -337,7 +377,7 @@ class _FiltersPageState extends State<_FiltersPage> {
               low.clear();
               high.clear();
             }),
-            child: const Text('Reset'),
+            child: Text(context.label('Reset')),
           ).withPress(),
         ],
       ),
@@ -368,7 +408,7 @@ class _FiltersPageState extends State<_FiltersPage> {
                             for (final pair in _fields.entries)
                               DropdownMenuItem(
                                 value: pair.key,
-                                child: Text(pair.value),
+                                child: Text(context.label(pair.value)),
                               ),
                           ],
                           onChanged: (v) => setState(() => draft.field = v!),
@@ -390,14 +430,16 @@ class _FiltersPageState extends State<_FiltersPage> {
                                 icon: const Icon(Icons.date_range),
                                 label: Text(
                                   draft.range == null
-                                      ? 'Custom date range'
-                                      : '${shortDate(draft.range!.start)} – ${shortDate(draft.range!.end)}',
+                                      ? context.label('Custom date range')
+                                      : context.personal.digits(
+                                          '${shortDate(draft.range!.start)} – ${shortDate(draft.range!.end)}',
+                                        ),
                                 ),
                               ).withPress(),
                             ),
                             if (draft.range != null)
                               IconButton(
-                                tooltip: 'Clear dates',
+                                tooltip: context.label('Clear dates'),
                                 onPressed: () =>
                                     setState(() => draft.range = null),
                                 icon: const Icon(Icons.close),
@@ -420,7 +462,7 @@ class _FiltersPageState extends State<_FiltersPage> {
                         ),
                         if (error != null)
                           Text(
-                            error,
+                            context.label(error),
                             style: TextStyle(
                               color: Theme.of(context).colorScheme.error,
                             ),
@@ -437,7 +479,7 @@ class _FiltersPageState extends State<_FiltersPage> {
                         selector('Tags', tags, draft.tags),
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: const Text('Untagged'),
+                          title: Text(context.label('Untagged')),
                           value: draft.untagged,
                           onChanged: (v) => setState(() => draft.untagged = v!),
                         ).withPress(),
@@ -495,7 +537,11 @@ class _FiltersPageState extends State<_FiltersPage> {
                         }
                       : null,
                   child: Text(
-                    'Show $count ${count == 1 ? "result" : "results"}',
+                    context.personal.index == 0
+                        ? 'Show $count ${count == 1 ? "result" : "results"}'
+                        : context.personal.tr('matches') +
+                              ' · ' +
+                              context.personal.digits('$count'),
                   ),
                 ).withPress(),
               ),

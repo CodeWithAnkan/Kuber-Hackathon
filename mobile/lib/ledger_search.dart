@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -70,6 +73,7 @@ List<LedgerRow> filterLedger(
   List<LedgerRow> rows,
   String query, {
   LedgerFilters? filters,
+  String Function(String)? displayTag,
   DateTime? now,
 }) {
   final words = query.trim().toLowerCase().split(RegExp(r'\s+'));
@@ -77,7 +81,11 @@ List<LedgerRow> filterLedger(
   return rows.where((row) {
     if (filters != null && !filters.accepts(row, today)) return false;
     if (words.first.isEmpty) return true;
-    final text = [row.name, ...row.tags].join(' ').toLowerCase();
+    final text = [
+      row.name,
+      ...row.tags,
+      if (displayTag != null) ...row.tags.map(displayTag),
+    ].join(' ').toLowerCase();
     return words.every(text.contains);
   }).toList();
 }
@@ -154,7 +162,9 @@ class _LedgerSearchState extends State<LedgerSearch> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              e.code == 'no_viewer'
+              context.personal.index != 0
+                  ? context.label('CSV saved.')
+                  : e.code == 'no_viewer'
                   ? 'CSV saved. Install a CSV viewer to open it.'
                   : 'CSV saved. Open it from your file manager.',
             ),
@@ -174,18 +184,22 @@ class _LedgerSearchState extends State<LedgerSearch> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Export CSV', style: heading),
+                  Text(context.label('Export CSV'), style: heading),
                   ListTile(
                     leading: const Icon(Icons.filter_alt_outlined),
-                    title: const Text('Matching results'),
-                    trailing: Text('${matches.length}'),
+                    title: Text(context.label('Matching results')),
+                    trailing: Text(
+                      context.personal.digits('${matches.length}'),
+                    ),
                     enabled: matches.isNotEmpty,
                     onTap: () => Navigator.pop(ctx, matches),
                   ).withPress(),
                   ListTile(
                     leading: const Icon(Icons.list_alt),
-                    title: const Text('Entire ledger'),
-                    trailing: Text('${widget.rows.length}'),
+                    title: Text(context.label('Entire ledger')),
+                    trailing: Text(
+                      context.personal.digits('${widget.rows.length}'),
+                    ),
                     onTap: () => Navigator.pop(ctx, widget.rows),
                   ).withPress(),
                 ],
@@ -205,15 +219,22 @@ class _LedgerSearchState extends State<LedgerSearch> {
         ..removeCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text('CSV saved.'),
-            action: SnackBarAction(label: 'View', onPressed: () => view(uri)),
+            content: Text(context.label('CSV saved.')),
+            action: SnackBarAction(
+              label: context.label('View'),
+              onPressed: () => view(uri),
+            ),
           ),
         );
     } on PlatformException {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not save the CSV. Try another location.'),
+          SnackBar(
+            content: Text(
+              context.personal.index == 0
+                  ? 'Could not save the CSV. Try another location.'
+                  : context.personal.tr('failed'),
+            ),
           ),
         );
     } finally {
@@ -224,13 +245,18 @@ class _LedgerSearchState extends State<LedgerSearch> {
   @override
   Widget build(BuildContext context) {
     final query = search.text;
-    final matches = filterLedger(widget.rows, query, filters: filters);
-    final labels = filters.labels;
+    final matches = filterLedger(
+      widget.rows,
+      query,
+      filters: filters,
+      displayTag: context.tag,
+    );
+    final labels = filters.displayLabels(context);
     final filtered = labels.isNotEmpty || query.trim().isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         leading: appBackButton(context),
-        title: const Text('Search ledger'),
+        title: Text(context.label('Search ledger')),
       ),
       body: SafeArea(
         child: Padding(
@@ -245,14 +271,14 @@ class _LedgerSearchState extends State<LedgerSearch> {
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
-                    tooltip: 'Filters',
+                    tooltip: context.label('Filters'),
                     onPressed: editFilters,
                     icon: Badge(
                       isLabelVisible: labels.isNotEmpty,
                       child: const Icon(Icons.tune),
                     ),
                   ).withPress(),
-                  hintText: 'Search names or tags',
+                  hintText: context.label('Search names or tags'),
                 ),
               ),
               if (filtered)
@@ -262,7 +288,9 @@ class _LedgerSearchState extends State<LedgerSearch> {
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Text(
-                          labels.isEmpty ? 'Search active' : labels.join(' · '),
+                          labels.isEmpty
+                              ? context.label('Search active')
+                              : labels.join(context.label(' · ')),
                           style: caption,
                         ),
                       ),
@@ -272,7 +300,7 @@ class _LedgerSearchState extends State<LedgerSearch> {
                         search.clear();
                         filters = LedgerFilters();
                       }),
-                      child: const Text('Clear all'),
+                      child: Text(context.label('Clear all')),
                     ).withPress(),
                   ],
                 ),
@@ -281,7 +309,11 @@ class _LedgerSearchState extends State<LedgerSearch> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${matches.length} ${matches.length == 1 ? "result" : "results"}',
+                      context.personal.index == 0
+                          ? '${matches.length} ${matches.length == 1 ? "result" : "results"}'
+                          : context.personal.tr('matches') +
+                                ' · ' +
+                                context.personal.digits('${matches.length}'),
                       style: caption,
                     ),
                   ),
@@ -290,13 +322,20 @@ class _LedgerSearchState extends State<LedgerSearch> {
                         ? null
                         : () => export(matches, filtered),
                     icon: const Icon(Icons.download_outlined, size: 18),
-                    label: Text(saving ? 'Saving…' : 'Export CSV'),
+                    label: Text(
+                      saving
+                          ? context.label('Saving…')
+                          : context.label('Export CSV'),
+                    ),
                   ).withPress(),
                 ],
               ),
               const SizedBox(height: 12),
               if (matches.isEmpty)
-                const Text('No matching bills or expenses.', style: caption),
+                Text(
+                  context.label('No matching bills or expenses.'),
+                  style: caption,
+                ),
               Expanded(
                 child: ListView.separated(
                   key: ValueKey((query, filters)),
@@ -327,7 +366,7 @@ class _LedgerSearchState extends State<LedgerSearch> {
                                 alignment: Alignment.centerRight,
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  money(row.paise),
+                                  context.cash(row.paise),
                                   style: heading.copyWith(fontSize: 16),
                                 ),
                               ),
@@ -335,16 +374,25 @@ class _LedgerSearchState extends State<LedgerSearch> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(tagCaption(row.tags, row.kind), style: caption),
+                        Text(
+                          tagCaption(context, row.tags, row.kind),
+                          style: caption,
+                        ),
                         if (row.date.isNotEmpty)
                           Text(
-                            '${row.paid != null
-                                ? row.expense
-                                      ? "Spent"
-                                      : "Paid"
-                                : row.due != null
-                                ? "Due"
-                                : "Invoice"} ${displayDate(row.date)}',
+                            context.personal.index > 0
+                                ? '${context.personal.tr(row.paid != null
+                                      ? (row.expense ? 'spent' : 'paid')
+                                      : row.due != null
+                                      ? 'due'
+                                      : 'invoice')} ${context.personal.date(row.date)}'
+                                : '${row.paid != null
+                                      ? row.expense
+                                            ? "Spent"
+                                            : "Paid"
+                                      : row.due != null
+                                      ? "Due"
+                                      : "Invoice"} ${displayDate(row.date)}',
                             style: caption,
                           ),
                       ],

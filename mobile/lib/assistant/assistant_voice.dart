@@ -1,3 +1,5 @@
+import 'assistant_strings.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -181,6 +183,7 @@ class AssistantVoice extends ChangeNotifier {
   Stream<Duration>? positions;
   Stream<double>? levels;
   String? speaking;
+  AssistantLanguage? playbackLanguage;
   String? error;
   VoiceStage stage = VoiceStage.idle;
   bool get busy => stage != VoiceStage.idle;
@@ -210,13 +213,17 @@ class AssistantVoice extends ChangeNotifier {
       final allowed = await session.permission();
       if (_session != session) return;
       if (!allowed) {
-        error = 'Microphone permission denied. Allow microphone access in Android settings or type your message.';
+        error = chat.language.index == 0
+            ? 'Microphone permission denied. Allow microphone access in Android settings or type your message.'
+            : chat.language.tr('permission');
         await cancel();
         return;
       }
       await session.start(() {
         if (session == _session && stage == VoiceStage.recording) {
-          error = 'Recording interrupted. Try recording again.';
+          error = chat.language.index == 0
+              ? 'Recording interrupted. Try recording again.'
+              : chat.language.tr('clipError');
           unawaited(cancel());
         }
       });
@@ -233,7 +240,9 @@ class AssistantVoice extends ChangeNotifier {
       });
     } catch (_) {
       if (session != _session) return;
-      error = 'Could not start recording. Check the microphone or type your message.';
+      error = chat.language.index == 0
+          ? 'Could not start recording. Check the microphone or type your message.'
+          : chat.language.tr('clipError');
       await cancel();
     }
   }
@@ -258,21 +267,23 @@ class AssistantVoice extends ChangeNotifier {
       if (e is AssistantFailure) {
         chat.noteFailure(e);
       } else {
-        error =
-            'Could not read the recording. Record again or use the keyboard.';
+        error = chat.language.index == 0
+            ? 'Could not read the recording. Record again or use the keyboard.'
+            : chat.language.tr('clipError');
       }
     } finally {
       if (_session == session) await _finish();
     }
   }
 
-  Future<void> listen(String text) async {
+  Future<void> listen(String text, {String? code}) async {
     if (!_ready || text.trim().isEmpty || text.length > 1000) return;
     chat.dismissNotice();
     error = null;
     final session = _session = create();
-    final language = chat.language.code;
+    final language = code ?? chat.language.code;
     speaking = text;
+    playbackLanguage = AssistantLanguage.fromCode(language);
     _show(VoiceStage.synthesizing);
     try {
       final cached = _cached;
@@ -300,7 +311,9 @@ class AssistantVoice extends ChangeNotifier {
 
   void _playbackError(VoiceSession session) {
     if (_session != session) return;
-    error = 'Playback failed. Your text is still available.';
+    error = chat.language.index == 0
+        ? 'Playback failed. Your text is still available.'
+        : chat.language.tr('clipError');
     unawaited(cancel());
   }
 
@@ -343,11 +356,14 @@ class AssistantVoice extends ChangeNotifier {
     levels = null;
     positions = null;
     speaking = null;
+    playbackLanguage = null;
     _show(VoiceStage.stopping);
     try {
       await session?.close();
     } catch (_) {
-      error = 'Could not finish audio cleanup. Reopen Kuber AI to retry.';
+      error = chat.language.index == 0
+          ? 'Could not finish audio cleanup. Reopen Kuber AI to retry.'
+          : chat.language.tr('clipError');
     }
     _show(VoiceStage.idle);
   }

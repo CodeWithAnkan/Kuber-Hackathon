@@ -24,6 +24,7 @@ const discretionaryCategories = {
   'subscription',
 };
 const maxPaise = 999999999999;
+const maxExpenseItems = 10;
 const maxToolRounds = 3,
     maxToolCalls = 5,
     maxMessages = 16,
@@ -165,7 +166,7 @@ ToolArguments validateTool(AssistantToolCall call, DateTime today) {
           date.compareTo(day(today)) > 0 ||
           items is! List ||
           items.isEmpty ||
-          items.length > 10)
+          items.length > maxExpenseItems)
         _invalid();
       month(date.substring(0, 7));
       final parsed = DateTime.tryParse(date);
@@ -190,10 +191,7 @@ ToolArguments validateTool(AssistantToolCall call, DateTime today) {
       final data = _fields(raw, {'month', 'targetPaise', 'cuts'});
       final cuts = data['cuts'];
       final baseline = month(data['month']);
-      if (baseline != monthKey(DateTime(today.year, today.month - 1)) ||
-          cuts is! List ||
-          cuts.length > 4)
-        _invalid();
+      if (cuts is! List || cuts.length > 4) _invalid();
       final seen = <String>{};
       return SavingsArguments(
         baseline,

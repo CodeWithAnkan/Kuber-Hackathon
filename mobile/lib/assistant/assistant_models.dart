@@ -252,7 +252,13 @@ final class ConsentSnapshot {
     DateTime start,
     SavingsPlan plan,
   ) => ConsentSnapshot._(call, turnId, {
-    'period': _period(start, asOf),
+    'period': _period(
+      start,
+      asOf,
+      monthKey(start) == monthKey(asOf)
+          ? DateTime(asOf.year, asOf.month, asOf.day + 1)
+          : null,
+    ),
     'baselinePaise': plan.baselinePaise,
     'targetPaise': plan.targetPaise,
     'potentialReductionPaise': plan.potentialReductionPaise,
@@ -340,7 +346,7 @@ typedef DraftItem = ({
   String note,
 });
 
-enum DraftState { editing, confirming, uncertain, committed }
+enum DraftState { editing, confirming, uncertain, committed, discarded }
 
 final class DraftBatch {
   DraftBatch(

@@ -1,7 +1,12 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
+import 'assistant/assistant_preferences.dart';
+import 'assistant/personal_strings.dart';
 import 'ledger.dart';
 
 const reminderChannel = MethodChannel('kuberai/reminders');
@@ -11,6 +16,7 @@ const reminderChannel = MethodChannel('kuberai/reminders');
 typedef ReminderPlan = ({DateTime? next, Map<String, String> alerts});
 
 ReminderPlan planReminders(LedgerMonth data, DateTime now) {
+  final lang = AssistantPreferences.current.value;
   final today = DateTime(now.year, now.month, now.day);
   final alerts = <String, String>{};
   DateTime? next;
@@ -23,8 +29,9 @@ ReminderPlan planReminders(LedgerMonth data, DateTime now) {
       if (at.isAfter(now)) {
         if (next == null || at.isBefore(next!)) next = at;
       } else {
-        alerts['$key:${day(due)}:$lead'] =
-            '$vendor is due ${lead == 1 ? "tomorrow" : "in 7 days"}.';
+        alerts['$key:${day(due)}:$lead'] = lang.index != 0
+            ? '$vendor · ${lang.tr("due")} ${lang.date(day(due))}'
+            : '$vendor is due ${lead == 1 ? "tomorrow" : "in 7 days"}.';
       }
     }
   }
@@ -57,7 +64,15 @@ ReminderPlan planReminders(LedgerMonth data, DateTime now) {
 
 Map<String, Object?> reminderPayload(LedgerMonth data) {
   final plan = planReminders(data, DateTime.now());
-  return {'next': plan.next?.millisecondsSinceEpoch, 'alerts': plan.alerts};
+  return {
+    'title':
+        personalPhrases['Bill reminders']![AssistantPreferences
+            .current
+            .value
+            .index],
+    'next': plan.next?.millisecondsSinceEpoch,
+    'alerts': plan.alerts,
+  };
 }
 
 Future<void> syncReminders(LedgerMonth data) async {
@@ -118,12 +133,16 @@ class _ReminderSwitchState extends State<ReminderSwitch> {
     if (status == null) return const SizedBox.shrink();
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Bill reminders'),
-      subtitle: Text(switch (status) {
-        'blocked' => 'Notifications are blocked. Tap to open Android settings.',
-        'error' => 'Could not update reminders. Tap to retry.',
-        _ => '7 days and 1 day before each due date, around 9 AM.',
-      }, style: caption),
+      title: Text(context.label('Bill reminders')),
+      subtitle: Text(
+        context.label(switch (status) {
+          'blocked' =>
+            'Notifications are blocked. Tap to open Android settings.',
+          'error' => 'Could not update reminders. Tap to retry.',
+          _ => '7 days and 1 day before each due date, around 9 AM.',
+        }),
+        style: caption,
+      ),
       value: status == 'on',
       onChanged: busy
           ? null

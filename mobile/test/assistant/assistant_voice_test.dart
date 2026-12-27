@@ -268,14 +268,14 @@ void main() {
         'চা ২০',
       );
       await tester.enterText(find.byType(TextField), 'চা ৩০');
-      await tap(find.text('Review message'));
-      expect(turns, isEmpty);
-      await tap(find.text('Confirm & send'));
+      await tap(find.text('Send'));
+
       expect(turns.single['messages'].single['content'], 'চা 30');
       expect(speech, isEmpty);
-      await tap(find.text('Listen'));
+      await tap(find.text('শুনুন'));
       expect(speech, isEmpty);
-      await tap(find.text('Play'));
+      await tap(find.widgetWithText(FilledButton, 'শুনুন'));
+      expect(speech.single['language'], 'bn-IN');
       expect(speech.single['text'], 'चाय');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pumpAndSettle();

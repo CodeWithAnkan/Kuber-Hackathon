@@ -39,7 +39,7 @@ const expected = [
 ];
 const fallback = expected.join("\n- ");
 
-function turn(payload: unknown) {
+function turn(payload: unknown, month = "2026-11") {
   return {
     turnId: "savings",
     language: "en-IN",
@@ -55,7 +55,7 @@ function turn(payload: unknown) {
             function: {
               name: "propose_savings",
               arguments: JSON.stringify({
-                month: "2026-11",
+                month,
                 targetPaise: plan.targetPaise,
                 cuts: plan.cuts,
               }),
@@ -181,4 +181,27 @@ test("denial and a new turn never select an earlier recap", async () => {
   }).expect(200);
   assert.equal(next.body.assistantMessage.content, "No approved figures.");
   assert.equal(sent[1]!.tool_choice, "auto");
+});
+test("savings snapshots use the selected calendar month and stop at the observation date", async () => {
+  const { post, sent } = await setup("unused");
+  for (const [month, endExclusive] of [
+    ["2026-12", "2026-12-26"],
+    ["2026-09", "2026-10-01"],
+  ] as const) {
+    const period = { ...plan.period, start: month + "-01", endExclusive };
+    const localized = savingsRecap({ ...plan, period }, "bn-IN").checkedText(
+      "invalid",
+    );
+    assert.ok(localized.includes(month));
+    assert.ok(localized.includes("নথিভুক্ত খরচ"));
+    assert.ok(!localized.includes("গত মাসের খরচ"));
+    await post(turn({ ...plan, period }, month)).expect(200);
+    await post(
+      turn(
+        { ...plan, period: { ...period, endExclusive: "2027-01-01" } },
+        month,
+      ),
+    ).expect(400);
+  }
+  assert.equal(sent.length, 2);
 });

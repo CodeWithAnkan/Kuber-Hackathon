@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { GatewayError } from "./errors.js";
-import type { Operation } from "./config.js";
+import { models, type Operation } from "./config.js";
 
 const lifetime = 900;
 export class Sessions {
@@ -14,7 +14,7 @@ export class Sessions {
       .digest("hex");
     const issued = Math.floor(this.now() / 1000);
     const accessToken = await new SignJWT({
-      scope: ["chat", "transcribe", "speak"],
+      scope: Object.keys(models),
     })
       .setProtectedHeader({ alg: "HS256" })
       .setSubject(subject)

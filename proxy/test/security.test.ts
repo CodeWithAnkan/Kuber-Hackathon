@@ -4,10 +4,42 @@ import request from "supertest";
 import { fixture } from "./fixture.js";
 import { createApp } from "../src/server.js";
 import { Limits } from "../src/limits.js";
+import { readConfig } from "../src/config.js";
+
+test("bounded defaults, explicit disable, missing global and invalid settings", () => {
+  const env = {
+    SARVAM_API_KEY: fixture().config.apiKey,
+    DAILY_GLOBAL_LIMIT: "100",
+    DAILY_CHAT_LIMIT: "3",
+    DAILY_STT_LIMIT: "4",
+    DAILY_TTS_LIMIT: "2",
+  };
+  const { daily } = readConfig(env);
+  assert.equal(daily.assess, 50);
+  assert.equal(daily.dictate, 20);
+  assert.throws(() => readConfig({ ...env, DAILY_GLOBAL_LIMIT: undefined }));
+  for (const key of ["DAILY_PRISM_LIMIT", "DAILY_DICTATE_LIMIT"])
+    for (const invalid of ["", "-1", "1.5", "90x", "9007199254740992"])
+      assert.throws(() => readConfig({ ...env, [key]: invalid }));
+  const configured = readConfig({
+    ...env,
+    DAILY_PRISM_LIMIT: "1",
+    DAILY_DICTATE_LIMIT: "2",
+  });
+  const limits = new Limits(configured.daily, () => 0, undefined, 2, 4);
+  limits.charge("assess", "A");
+  assert.throws(() => limits.charge("assess", "B"), /QUOTA_EXHAUSTED/);
+  limits.charge("dictate", "A");
+  assert.throws(() => limits.charge("chat", "A"), /QUOTA_EXHAUSTED/);
+  limits.charge("dictate", "B");
+  assert.throws(() => limits.charge("dictate", "C"), /QUOTA_EXHAUSTED/);
+  limits.charge("chat", "B");
+  assert.throws(() => limits.charge("speak", "C"), /QUOTA_EXHAUSTED/);
+});
 
 test("one device cap across operations and separate aggregate cap", () => {
   const limits = new Limits(
-    { chat: 5, transcribe: 5, speak: 5 },
+    { chat: 5, transcribe: 5, speak: 5, translate: 5, assess: 5, dictate: 5 },
     () => 0,
     undefined,
     2,
@@ -96,7 +128,10 @@ test("authentication precedes route, errors contain no exception text", async ()
 });
 test("two concurrent requests, token window, global daily cap and rollover", () => {
   let time = 0;
-  const limits = new Limits({ chat: 1, transcribe: 2, speak: 1 }, () => time);
+  const limits = new Limits(
+    { chat: 1, transcribe: 2, speak: 1, translate: 1, assess: 1, dictate: 1 },
+    () => time,
+  );
   const release = limits.enter("a", "speak");
   const second = limits.enter("a", "chat");
   assert.throws(() => limits.enter("a", "transcribe"), /RATE_LIMITED/);

@@ -89,17 +89,6 @@ class CheckedBackup {
       }
       await _insert(ledger, rows);
       await _checkLinks(ledger);
-      final familyStorage = await ledger
-          .customSelect(
-            "SELECT 1 FROM sqlite_master WHERE name='family_local' AND type='table'",
-          )
-          .getSingleOrNull();
-      if (familyStorage != null) {
-        await ledger.customStatement(
-          "INSERT OR REPLACE INTO family_local VALUES ('backup_epoch', ?)",
-          [newOperationId()],
-        );
-      }
     });
   }
 }

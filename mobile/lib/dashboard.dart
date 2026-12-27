@@ -1,3 +1,6 @@
+import 'assistant/assistant_strings.dart';
+import 'assistant/personal_language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'carbon.dart';
@@ -19,6 +22,7 @@ class Dashboard extends StatefulWidget {
     required this.manageSchedule,
     required this.history,
     required this.addExpense,
+    this.recordExpenses,
   });
   final double topInset;
   final LedgerMonth summary;
@@ -29,6 +33,7 @@ class Dashboard extends StatefulWidget {
   final ExpenseAction expenseAction;
   final ScheduleHandler? manageSchedule;
   final VoidCallback history, addExpense;
+  final VoidCallback? recordExpenses;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -165,7 +170,7 @@ class _DashboardState extends State<Dashboard>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text("Today's Spending", style: caption),
+                Text(context.label("Today's Spending"), style: caption),
                 const SizedBox(height: 5),
                 LedgerAmount(
                   key: const Key('today'),
@@ -189,7 +194,10 @@ class _DashboardState extends State<Dashboard>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Monthly Total', style: caption),
+                            Text(
+                              context.label('Monthly Total'),
+                              style: caption,
+                            ),
                             const SizedBox(height: 5),
                             LedgerAmount(
                               key: const Key('monthly'),
@@ -210,7 +218,10 @@ class _DashboardState extends State<Dashboard>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            const Text('Outstanding bills', style: caption),
+                            Text(
+                              context.label('Outstanding bills'),
+                              style: caption,
+                            ),
                             const SizedBox(height: 5),
                             LedgerAmount(
                               key: const Key('outstanding'),
@@ -228,8 +239,32 @@ class _DashboardState extends State<Dashboard>
             ),
           ),
         ),
+        if (widget.recordExpenses != null) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: widget.recordExpenses,
+            icon: const Icon(Icons.mic),
+            label: Text(context.personal.tr('recordExpenses')),
+          ),
+        ],
         const SizedBox(height: 24),
-        HomeFilterBar(choices, filter, _select),
+        HomeFilterBar(
+          choices,
+          filter,
+          _select,
+          titles: context.personal.index == 0
+              ? const {}
+              : {
+                  'All': context.personal.tr('all'),
+                  'Expenses': context.label('Expenses'),
+                  'Bills': context.personal.tr('bills'),
+                  'Paid Bills': context.label('Paid Bills'),
+                  for (final tag in choices.where(
+                    (t) => categories.contains(t.toLowerCase()),
+                  ))
+                    tag: context.personal.categoryName(tag.toLowerCase()),
+                },
+        ),
         const SizedBox(height: 23),
         ..._results([
           if (history) ...[
@@ -243,7 +278,7 @@ class _DashboardState extends State<Dashboard>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Total paid', style: caption),
+                  Text(context.label('Total paid'), style: caption),
                   const SizedBox(height: 6),
                   LedgerAmount(
                     initial: totalPaid,
@@ -258,15 +293,31 @@ class _DashboardState extends State<Dashboard>
           Row(
             children: [
               Expanded(
-                child: Text(switch (filter) {
-                  'All' => 'Today & Upcoming',
-                  'Bills' => 'Unpaid bills',
-                  'Paid Bills' => 'Payment history',
-                  'Expenses' => 'Monthly expenses',
-                  _ => filter,
-                }, style: heading),
+                child: Text(
+                  context.personal.index != 0
+                      ? switch (filter) {
+                          'All' => context.label('Today & Upcoming'),
+                          'Bills' => context.personal.tr('bills'),
+                          'Paid Bills' => context.personal.tr('history'),
+                          'Expenses' => context.personal.tr('monthlyTotal'),
+                          _ => context.tag(filter),
+                        }
+                      : switch (filter) {
+                          'All' => 'Today & Upcoming',
+                          'Bills' => 'Unpaid bills',
+                          'Paid Bills' => 'Payment history',
+                          'Expenses' => 'Monthly expenses',
+                          _ => filter,
+                        },
+                  style: heading,
+                ),
               ),
-              Text('$count ${count == 1 ? "item" : "items"}', style: caption),
+              Text(
+                context.personal.index == 0
+                    ? '$count ${count == 1 ? "item" : "items"}'
+                    : '${context.personal.digits('$count')} · ${context.personal.tr('entries')}',
+                style: caption,
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -277,7 +328,7 @@ class _DashboardState extends State<Dashboard>
                 AddExpenseButton(onPressed: widget.addExpense),
                 TextButton(
                   onPressed: widget.history,
-                  child: const Text('History'),
+                  child: Text(context.personal.tr('history')),
                 ).withPress(),
               ],
             ),
@@ -314,7 +365,7 @@ class _DashboardState extends State<Dashboard>
                   children: [
                     if (schedule.tags.isNotEmpty)
                       Text(
-                        tagCaption(schedule.tags, 'Recurring bill'),
+                        tagCaption(context, schedule.tags, 'Recurring bill'),
                         style: caption,
                       ),
                     Text(
@@ -323,7 +374,7 @@ class _DashboardState extends State<Dashboard>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Text(money(schedule.paise)),
+                    Text(context.cash(schedule.paise)),
                     ScheduleRow(schedule, widget.manageSchedule),
                   ],
                 ),
@@ -338,9 +389,12 @@ class _DashboardState extends State<Dashboard>
                   const SizedBox(height: 12),
                   Text(
                     switch (filter) {
-                      'Paid Bills' => 'No bills paid this month.',
-                      'All' || 'Bills' => 'No outstanding bills.',
-                      _ => 'No entries yet',
+                      'Paid Bills' => context.label(
+                        'No bills paid this month.',
+                      ),
+                      'All' ||
+                      'Bills' => context.label('No outstanding bills.'),
+                      _ => context.label('No entries yet'),
                     },
                     textAlign: TextAlign.center,
                     style: heading,
@@ -480,16 +534,23 @@ class ScheduleRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              schedule.months == 1 ? 'Recurring monthly' : 'Recurring yearly',
+              schedule.months == 1
+                  ? context.label('Recurring monthly')
+                  : context.label('Recurring yearly'),
               style: caption.copyWith(color: ice),
             ),
-            Text('Next due ${shortDate(schedule.next)}', style: caption),
+            Text(
+              context.personal.index == 0
+                  ? 'Next due ${shortDate(schedule.next)}'
+                  : '${context.personal.tr('due')} · ${context.personal.date(day(schedule.next))}',
+              style: caption,
+            ),
           ],
         ),
       ),
       if (onAction != null)
         IconButton(
-          tooltip: 'Edit schedule',
+          tooltip: context.label('Edit schedule'),
           icon: const Icon(Icons.edit_outlined, size: 19, color: silver),
           onPressed: onAction == null
               ? null
@@ -497,7 +558,7 @@ class ScheduleRow extends StatelessWidget {
         ).withPress(),
       if (onAction != null)
         IconButton(
-          tooltip: 'Delete schedule',
+          tooltip: context.label('Delete schedule'),
           icon: Icon(
             Icons.delete_outline,
             size: 20,
@@ -531,14 +592,14 @@ class BillLine extends StatelessWidget {
     final tag = b.tags.firstOrNull;
     final now = DateTime.now();
     final when = b.paidOn != null
-        ? 'Paid ${displayDate(b.paidOn!)}'
+        ? '${context.label('Paid')} ${context.personal.date(b.paidOn!)}'
         : b.due == null
-        ? 'No due date'
+        ? context.label('No due date')
         : b.due == day(now)
-        ? 'Due today'
+        ? context.label('Due today')
         : b.due == day(DateTime(now.year, now.month, now.day + 1))
-        ? 'Due tomorrow'
-        : 'Due ${displayDate(b.due!)}';
+        ? context.label('Due tomorrow')
+        : '${context.personal.index == 0 ? 'Due' : context.personal.tr('due')} ${context.personal.date(b.due!)}';
     return Glass(
       padding: 16,
       child: Column(
@@ -555,6 +616,7 @@ class BillLine extends StatelessWidget {
                     if (tag != null) ...[
                       Text(
                         tagCaption(
+                          context,
                           b.tags,
                           b.paidOn != null ? 'Bill paid' : 'Unpaid bill',
                         ),
@@ -625,7 +687,11 @@ class BillLine extends StatelessWidget {
                     if (b.invoice != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        'Invoice ${displayDate(b.invoice!)}',
+                        context.personal.index == 0
+                            ? 'Invoice ${displayDate(b.invoice!)}'
+                            : context.personal.tr('invoice') +
+                                  ' ' +
+                                  context.personal.date(b.invoice!),
                         style: caption,
                       ),
                     ],
@@ -637,7 +703,7 @@ class BillLine extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 112),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(money(b.paise), style: heading),
+                  child: Text(context.cash(b.paise), style: heading),
                 ),
               ),
             ],
@@ -792,8 +858,8 @@ class _PaymentButtonState extends State<_PaymentButton>
               ),
             );
           },
-          child: const Text(
-            'Paid',
+          child: Text(
+            context.label('Paid'),
             style: TextStyle(color: mint, fontWeight: FontWeight.w600),
           ),
         ),
@@ -816,14 +882,14 @@ class _PaymentButtonState extends State<_PaymentButton>
         onPressed: widget.onPay == null || _motion.isAnimating
             ? null
             : () => widget.onPay!(widget.id, _showPaid),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.task_alt_rounded, size: 18),
             SizedBox(width: 6),
             Flexible(
               child: Text(
-                'Mark paid',
+                context.label('Mark paid'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
