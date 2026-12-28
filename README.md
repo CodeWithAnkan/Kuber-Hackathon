@@ -31,6 +31,8 @@ Built for the **Save More Money** track of the [Sarvam AI Year-End Hackathon](ht
 
 ---
 
+Kuber 0.6.0 adds Smart Document Capture, Deep Financial Analysis and Savings Companion. Install the signed APK over v0.5.1 to keep your local ledger. The lessons play offline. AI requests require a connection and available gateway quota.
+
 ## Why Kuber?
 
 Most expense trackers show charts and totals. The difficult part comes next: understanding what those numbers mean and deciding what can realistically change.
@@ -79,7 +81,7 @@ Open **Personal AI → Financial Insights** to review a receipt or compare savin
 - **Smart document capture** lets you review a camera photo, a gallery image or the first page of a PDF before upload. Check the extracted fields and confidence warnings, choose expense or bill, then edit and confirm. Only the reviewed total enters the ledger. Refunds and transfers flagged during review are blocked.
 - **Potential savings → Deep financial analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
 
-### Savings Companion in Kuber 0.6.0
+### 5. Learn, practise and track savings
 
 Open **Kuber AI → Financial Insights** and scroll below Review. These actions have no access to ledger entries.
 
@@ -87,11 +89,7 @@ Open **Kuber AI → Financial Insights** and scroll below Review. These actions 
 - **Talk to Kuber** completed a live three-turn English conversation through the gateway and bundled Web SDK with synthetic speech. Version 3 discussed a ₹1,500 goal and confirmed it could not read the ledger. A live Hindi call, microphone capture, speaker playback and session cleanup and recovery on a physical Android phone remain to be checked. The gateway disables new sessions by default.
 - **Make my savings plan** previews a seven-day challenge. Approve the Markdown export, save it, copy the prompt and open Indus Cowork externally. Kuber leaves attachment and submission to you. A direct Cowork run produced a sample workbook. A separate run invoked the published `kuber-savings-challenge` skill with its bundled ₹500 demo brief and produced an editable tracker. For a different goal, check which brief Cowork uses before relying on the result.
 
-See the [integration matrix and evidence](docs/hackathon/savings-companion.md#integration-matrix), [tracker audit](docs/hackathon/savings-companion.md#tracker-audit) and [Cowork skill](docs/cowork/kuber-savings-challenge/SKILL.md).
-
-| Gateway route | Purpose |
-|---|---|
-| `POST /api/v1/coach` | Request a short-lived Voice Agents connection for the configured coach in Kuber 0.6.0 |
+The app creates the brief on the phone. Only attach the file after reviewing the goal and protected expenses. Keep the returned workbook separate from the ledger.
 
 ## Repository Architecture
 
@@ -138,6 +136,7 @@ flowchart LR
         DICTATE["Dictate · Structured expense drafts"]
         DOC["Document AI · Receipt and invoice fields"]
         SPECIALIST["Token Factory · Savings options"]
+        COACH["Voice Agents · Signed call"]
     end
 
     ROUTER --> CHAT
@@ -148,6 +147,10 @@ flowchart LR
     ROUTER --> DICTATE
     ROUTER --> DOC
     ROUTER --> SPECIALIST
+    ROUTER -->|"Short-lived call ticket"| COACH
+    UI <-->|"Consented audio via Web SDK"| COACH
+    LESSON["Bundled Content Studio videos"] --> UI
+    UI -->|"User exports and attaches brief"| COWORK["Indus Cowork"]
     DOC -->|"Fields for review"| AC
     SPECIALIST -->|"Candidates for local validation"| AC
 
@@ -225,6 +228,76 @@ flowchart TD
 | **Content Studio** | Supplies the Hindi and Bengali dubs bundled with the app. |
 | **Indus Cowork** | Creates an editable tracker in an external workspace after user approval. |
 
+### How each Sarvam integration works
+
+Follow the data through Kuber’s eleven Sarvam integrations. These animated architecture diagrams illustrate the implemented workflows using synthetic examples; they are not recordings of live provider calls.
+
+#### Sarvam 105B — Grounded financial conversation
+
+![Sarvam 105B: Ask about money → 105B + tools → Verified totals → Render answer](assets/sarvam-flows/sarvam-105b.gif)
+
+Model requests tools; Kuber validates, computes and controls ledger access.
+
+#### Saaras v4 — Speak a question instead of typing
+
+![Saaras v4: Record speech → Validate audio → Transcribe → Review & send](assets/sarvam-flows/saaras-v4.gif)
+
+Transcription does not write to the ledger. Sending to chat is a separate action.
+
+#### Bulbul v4 Flash — Hear financial guidance in your language
+
+![Bulbul v4 Flash: Select answer → Send speech text → Synthesize speech → Play response](assets/sarvam-flows/bulbul-v4-flash.gif)
+
+Only selected speech text goes to synthesis; authoritative numbers stay local.
+
+#### Mayura v1 — Bridge mixed-language conversations
+
+![Mayura v1: Mixed input → Guard the text → Translate → Use translated text](assets/sarvam-flows/mayura-v1.gif)
+
+Financial amounts, dates and structured tool payloads stay outside translation.
+
+#### Sarvam Prism — Turn financial context into assessments
+
+![Sarvam Prism: Preview snapshot → Route request → Assess options → Review insights](assets/sarvam-flows/prism.gif)
+
+Local calculations remain authoritative; the follow-up explanation uses 105B.
+
+#### Sarvam Dictate — One recording, multiple editable entries
+
+![Sarvam Dictate: Record expenses → Dictate → Review drafts → Confirm & save](assets/sarvam-flows/dictate.gif)
+
+Each draft is editable; no expense is recorded until explicit confirmation.
+
+#### Document AI — From receipt or invoice to a reviewed entry
+
+![Document AI: Preview receipt → Extract fields → Review details → Confirm entry](assets/sarvam-flows/document-ai.gif)
+
+No automatic posting. Flagged refunds and internal transfers are blocked.
+
+#### Token Factory — Compare two financial strategies
+
+![Token Factory: Set savings goal → Specialist model → Validate scenarios → Compare options](assets/sarvam-flows/token-factory.gif)
+
+The server selects the specialist model; Kuber validates its proposed figures.
+
+#### Voice Agents — Talk to the Kuber Savings Coach
+
+![Voice Agents: Open coach → Signed ticket → Live conversation → End session](assets/sarvam-flows/voice-agents.gif)
+
+The coach does not access Kuber’s ledger or accounts.
+
+#### Content Studio — Dub once, learn offline in the app
+
+![Content Studio: Original lesson → Dub lesson → Review & bundle → Learn with Kuber](assets/sarvam-flows/content-studio.gif)
+
+Content Studio runs during production of the lessons, not on each playback.
+
+#### Indus Cowork — Export a practical seven-day savings challenge
+
+![Indus Cowork: Preview challenge → Export brief → Cowork skill → Editable tracker](assets/sarvam-flows/indus-cowork.gif)
+
+User controls the handoff. The published skill demo used its bundled brief.
+
 ### Eleven supported languages
 
 | Language | Code | Language | Code |
@@ -300,7 +373,8 @@ The release passed the following local checks with synthetic data. Provider resp
 | Gateway automated tests | **111 passed** |
 | Flutter static analysis | Passed |
 | TypeScript typecheck and gateway build | Passed |
-| Multilingual narrow-screen checks | **11/11 passed** |
+| Localized UI coverage | 11 languages |
+| Offline release checks | **27 passed** |
 | Android release | `0.6.0+15` |
 
 Earlier live checks through the local gateway covered four synthetic documents and three savings scenarios. The app blocked a refund and an internal transfer. Prism and 105B responses passed automated checks across eleven languages. Physical Android verification of the new workflows, native-speaker review and verification on the deployed gateway remain pending.
@@ -352,9 +426,24 @@ npm run build
 npm start
 ```
 
-The new routes default to zero daily attempts. Set approved positive server limits for `DAILY_DOCUMENT_LIMIT`, `DAILY_DOCUMENT_READ_LIMIT` and `DAILY_ANALYSIS_LIMIT` before use. Document status checks and result retrieval each consume a read. The specialist defaults to `glm5.3-flash` through `ANALYSIS_MODEL`.
+Set the server environment before `npm start`. For local use, copy the [configuration template](proxy/.env.example) to an ignored file in `proxy` and use `node --env-file=.env dist/src/server.js` after building. Keep credentials on the server. For Render, use the `proxy` root, run `npm ci --include=dev && npm run build`, start with `npm start` and check `/healthz`. A healthy response indicates the web process is available. It cannot confirm provider access or remaining quota.
 
-Configure the required environment variables using [`proxy/.env.example`](proxy/.env.example). Keep Sarvam and Redis credentials private; never commit real secrets. See [`proxy/README.md`](proxy/README.md) for deployment and API details.
+The gateway needs `SARVAM_API_KEY`, `DAILY_GLOBAL_LIMIT`, `DAILY_CHAT_LIMIT`, `DAILY_STT_LIMIT` and `DAILY_TTS_LIMIT`. Live requests also need `UPSTASH_REDIS_REST_URL` and a write-capable `UPSTASH_REDIS_REST_TOKEN`. Keep the same Redis store across deployments. Use a single instance because session signing and revocation state are process-local.
+
+Each upstream attempt counts against the installation, shared global and operation limits for the UTC day. A zero limit blocks that operation. Use nonnegative integers and keep paid features disabled until approved.
+
+| Operation | Daily limit |
+|---|---|
+| All requests from one installation | `DAILY_DEVICE_LIMIT` |
+| Translation, Prism and Dictate | `DAILY_TRANSLATE_LIMIT`, `DAILY_PRISM_LIMIT`, `DAILY_DICTATE_LIMIT` |
+| Document upload and extraction | `DAILY_DOCUMENT_LIMIT` |
+| Each status poll and result retrieval | `DAILY_DOCUMENT_READ_LIMIT` |
+| Token Factory savings strategies | `DAILY_ANALYSIS_LIMIT` |
+| Voice Agents call tickets | `DAILY_COACH_LIMIT` |
+
+Document uploads, document reads, deep analysis and coach tickets default to disabled. The specialist model is selected on the server through `ANALYSIS_MODEL`. To enable `POST /api/v1/coach`, configure `COACH_API_KEY`, `COACH_ORG_ID`, `COACH_WORKSPACE_ID`, `COACH_APP_ID` and `COACH_VERSION` together. Missing required settings prevent startup. Never pass these settings to Flutter.
+
+For offline regression, run `flutter analyze` and `flutter test --concurrency=2` from `mobile`, `npm test` from `proxy` and `./scripts/Test-KuberRelease.ps1` from the repository root in PowerShell. The tests use synthetic data.
 
 ## Project
 
