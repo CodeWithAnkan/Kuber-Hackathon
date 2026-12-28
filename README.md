@@ -450,7 +450,7 @@ For offline regression, run `flutter analyze` and `flutter test --concurrency=2`
 ### Team
 
 - **Ankan Chatterjee** — Gateway and backend, financial logic, Sarvam integrations, localization, security and release engineering.
-- **Ayush** — Assistant UI, consent previews, conversation and voice interaction, Smart Document Capture and Deep Financial Analysis across Flutter and the gateway.
+- **Ayush Raj** — Assistant UI, consent previews, conversation and voice interaction, Smart Document Capture and Deep Financial Analysis across Flutter and the gateway.
 
 ---
 
