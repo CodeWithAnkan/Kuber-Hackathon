@@ -3,7 +3,7 @@ import { models, type Config, type Operation } from "./config.js";
 import type { Limits } from "./limits.js";
 import { GatewayError } from "./errors.js";
 
-const paths: Record<Operation, string> = {
+const paths: Record<Exclude<Operation, "coach">, string> = {
   documents: "/doc-ai/v1/job/extract",
   documentRead: "/doc-ai/v1/job/",
   analysis: "/v2/chat/completions",
@@ -70,36 +70,47 @@ export function bindUpstream(
   return async (payload, remainingMs = deadline) => {
     if (used || res.destroyed) throw new GatewayError("UNAVAILABLE");
     used = true;
-    const headers = new Headers({ "api-subscription-key": config.apiKey });
-    let path = paths[operation];
+    const headers = new Headers();
     let body: string | FormData | undefined;
-    if (operation === "documentRead") {
-      if (
-        payload instanceof FormData ||
-        typeof payload.job !== "string" ||
-        !/^[a-zA-Z0-9_-]{1,128}$/.test(payload.job) ||
-        (payload.part !== "status" && payload.part !== "results")
-      )
-        throw new GatewayError("VALIDATION");
-      path += payload.job + "/" + payload.part;
-    } else if (operation === "documents") {
-      if (!(payload instanceof FormData)) throw new GatewayError("VALIDATION");
-      const key = payload.get("requestKey");
-      if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
-        throw new GatewayError("VALIDATION");
-      headers.set("Idempotency-Key", key);
-      payload.delete("requestKey");
-      body = payload;
-    } else if (payload instanceof FormData) {
-      payload.set("model", models[operation]);
-      body = payload;
+    let url: string;
+    if (operation === "coach") {
+      if (!config.coach) throw new GatewayError("UNAVAILABLE");
+      // @sarvam/voice-agents-sdk/browser 0.0.42, SocketManager.getSignedUrl.
+      const { org_id, workspace_id, app_id, version } = config.coach.config;
+      url = `https://apps.sarvam.ai/api/app-runtime/orgs/${org_id}/workspaces/${workspace_id}/apps/${app_id}/url?interaction_type=call&version=${version}`;
+      headers.set("X-API-Key", config.coach.key);
     } else {
-      headers.set("content-type", "application/json");
-      body = JSON.stringify({
-        ...payload,
-        model:
-          operation === "analysis" ? config.analysisModel : models[operation],
-      });
+      headers.set("api-subscription-key", config.apiKey);
+      let path = paths[operation];
+      if (operation === "documentRead") {
+        if (
+          payload instanceof FormData ||
+          typeof payload.job !== "string" ||
+          !/^[a-zA-Z0-9_-]{1,128}$/.test(payload.job) ||
+          (payload.part !== "status" && payload.part !== "results")
+        )
+          throw new GatewayError("VALIDATION");
+        path += payload.job + "/" + payload.part;
+      } else if (operation === "documents") {
+        if (!(payload instanceof FormData)) throw new GatewayError("VALIDATION");
+        const key = payload.get("requestKey");
+        if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
+          throw new GatewayError("VALIDATION");
+        headers.set("Idempotency-Key", key);
+        payload.delete("requestKey");
+        body = payload;
+      } else if (payload instanceof FormData) {
+        payload.set("model", models[operation]);
+        body = payload;
+      } else {
+        headers.set("content-type", "application/json");
+        body = JSON.stringify({
+          ...payload,
+          model:
+            operation === "analysis" ? config.analysisModel : models[operation],
+        });
+      }
+      url = "https://api.sarvam.ai" + path;
     }
     const abort = new AbortController();
     const cancel = () => abort.abort();
@@ -109,8 +120,8 @@ export function bindUpstream(
       await limits.charge(operation, subject);
       if (abort.signal.aborted || res.destroyed)
         throw new GatewayError("UNAVAILABLE");
-      const response = await send("https://api.sarvam.ai" + path, {
-        method: operation === "documentRead" ? "GET" : "POST",
+      const response = await send(url, {
+        method: operation === "coach" || operation === "documentRead" ? "GET" : "POST",
         headers,
         body,
         redirect: "error",

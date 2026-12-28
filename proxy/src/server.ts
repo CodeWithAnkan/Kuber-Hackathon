@@ -18,6 +18,7 @@ import { transcribe } from "./routes/transcribe.js";
 import { dictate } from "./routes/dictate.js";
 
 import { speak } from "./routes/speak.js";
+import { coachRoute } from "./routes/coach.js";
 
 export function createApp(
   config: Config,
@@ -82,6 +83,7 @@ export function createApp(
     };
   }
   const json = express.json({ limit: "16kb", inflate: false });
+  app.post("/api/v1/coach", protect("coach"), json, coachRoute(config.coach));
   app.post(
     "/api/v1/insights/assess",
     protect("assess"),

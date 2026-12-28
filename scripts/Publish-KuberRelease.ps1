@@ -65,6 +65,12 @@ function Assert-KuberPublicAssets {
     Get-KuberPublicAsset $published.apkUrl $remoteApk
     if ((Get-KuberChecksum $remoteApk) -cne $published.sha256) { throw 'Public APK checksum mismatch.' }
     Test-KuberApk $remoteApk
+    $latestFile = Join-Path $out 'latest-release.json'
+    $indexFile = Join-Path $out 'release-index.json'
+    Get-KuberPublicAsset "https://api.github.com/repos/$project/releases/latest" $latestFile
+    Get-KuberPublicAsset "https://api.github.com/repos/$project/releases?per_page=100&page=1" $indexFile
+    Assert-KuberReleaseIndex ([IO.File]::ReadAllText($latestFile) | ConvertFrom-Json) `
+        ([IO.File]::ReadAllText($indexFile) | ConvertFrom-Json) $published
     Write-Host 'Public manifest and signed APK verified. Test installation separately.'
 }
 
@@ -121,7 +127,7 @@ if ($Prepare) {
     try {
         Invoke-KuberCommand 'flutter.bat' @('pub','get','--enforce-lockfile')
         Invoke-KuberCommand 'flutter.bat' @('analyze','--no-pub','lib','test')
-        Invoke-KuberCommand 'flutter.bat' (@('test','--no-pub','--concurrency=2') + $flags)
+        Invoke-KuberCommand 'flutter.bat' (@('test','--no-pub','--concurrency=2','--reporter','expanded') + $flags)
         Invoke-KuberCommand 'flutter.bat' (@('build','apk','--release','--no-pub') + $flags)
     } finally { Pop-Location }
     Assert-KuberTree
@@ -144,7 +150,16 @@ if ($Publish) {
     $target = ($remote -split '\s+')[0]
     if ($target -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot verify remote main.' }
     # Require a locally inspectable main commit containing exactly the reviewed product sources.
-    Get-KuberGit @('diff','--exit-code','--quiet',$target,$head,'--','mobile','proxy',':(exclude,glob)**/*.md')
+    # The public tree omits design previews and uses a self-contained Cowork test.
+    # Keep every packaged input, dependency and gateway source in the comparison.
+    $reviewOnly = @('mobile/assets/README.txt','mobile/assets/preview-circle.png',
+        'mobile/assets/preview-rounded-square.png','mobile/assets/splash-preview.svg',
+        'mobile/test/assistant/savings_companion_test.dart')
+    foreach ($size in @(24,32,48)) {
+        $reviewOnly += "mobile/assets/test-circle-$size.png","mobile/assets/test-rounded-square-$size.png"
+    }
+    $exclude = @($reviewOnly | ForEach-Object { ":(exclude,literal)$_" })
+    Get-KuberGit (@('diff','--exit-code','--quiet',$target,$head,'--','mobile','proxy','scripts',':(exclude,glob)**/*.md') + $exclude)
     Write-Host "Release $project $tag at main $target"
     Write-Host ([IO.File]::ReadAllText($notesFile))
     if (Get-KuberGit @('ls-remote','origin',"refs/tags/$tag")) { throw 'Tag already exists. Inspect the release manually.' }
@@ -158,6 +173,6 @@ if ($Publish) {
     if ((Get-KuberGit @('rev-parse','HEAD')) -cne $head -or (Get-KuberChecksum $manifest) -cne $record.manifest) {
         throw 'Sources or assets changed during confirmation.'
     }
-    Invoke-KuberCommand 'gh.exe' @('release','create',$tag,'--repo',$project,'--target',$target,'--latest','--title',"Kuber Hackathon $tag",'--notes-file',$notesFile,$apk,$manifest)
+    Invoke-KuberCommand 'gh.exe' @('release','create',$tag,'--repo',$project,'--target',$target,'--latest','--title',"Kuber $($version.Name)",'--notes-file',$notesFile,$apk,$manifest)
 }
 if ($Publish -or $VerifyPublished) { Assert-KuberPublicAssets }

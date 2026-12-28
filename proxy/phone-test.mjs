@@ -9,7 +9,7 @@ const directory = new URL("./build/phone-test/", import.meta.url);
 const path = (filename) => fileURLToPath(new URL(filename, directory));
 const host = "127.0.0.1";
 const port = 8443;
-const command = process.argv[2];
+const command = import.meta.main ? process.argv[2] : undefined;
 const cert = path("gateway.pem");
 const key = path("gateway.p12");
 const passwordFile = path("gateway-password");
@@ -66,22 +66,7 @@ if (command === "prepare") {
     import("./dist/src/server.js"),
   ]);
   const live = command === "live";
-  // Keep test quotas in this process and require explicit feature budgets.
-  const config = readConfig({
-    SARVAM_API_KEY: live ? process.env.SARVAM_API_KEY : "disabled",
-    DAILY_DEVICE_LIMIT: "24",
-    DAILY_GLOBAL_LIMIT: live ? "24" : "0",
-    DAILY_CHAT_LIMIT: "14",
-    DAILY_STT_LIMIT: "3",
-    DAILY_TTS_LIMIT: "3",
-    DAILY_TRANSLATE_LIMIT: "3",
-    DAILY_PRISM_LIMIT: "4",
-    DAILY_DICTATE_LIMIT: "4",
-    DAILY_DOCUMENT_LIMIT: live ? process.env.DAILY_DOCUMENT_LIMIT : "0",
-    DAILY_DOCUMENT_READ_LIMIT: live ? process.env.DAILY_DOCUMENT_READ_LIMIT : "0",
-    DAILY_ANALYSIS_LIMIT: live ? process.env.DAILY_ANALYSIS_LIMIT : "0",
-    ANALYSIS_MODEL: process.env.ANALYSIS_MODEL,
-  });
+  const config = readConfig(phoneEnvironment(live, process.env));
   const app = createApp(config, {
     send: live
       ? fetch
@@ -103,9 +88,35 @@ if (command === "prepare") {
   console.log(`Kuber local gateway listening on https://${host}:${port}`);
   console.log(
     live
-      ? "Live Sarvam enabled. Up to 24 upstream attempts."
+      ? `Live Sarvam enabled. Up to ${config.globalLimit} upstream attempts.`
       : "Provider calls disabled.",
   );
-} else {
+} else if (import.meta.main) {
   throw new Error("Usage: node proxy/phone-test.mjs prepare|serve|live");
+}
+
+export function phoneEnvironment(live, environment) {
+  // Allow only phone-test settings. Never connect this runner to deployed Redis.
+  const env = live ? environment : {};
+  return {
+    SARVAM_API_KEY: live ? env.SARVAM_API_KEY : "disabled",
+    DAILY_DEVICE_LIMIT: env.DAILY_DEVICE_LIMIT ?? "24",
+    DAILY_GLOBAL_LIMIT: live ? env.DAILY_GLOBAL_LIMIT ?? "24" : "0",
+    DAILY_CHAT_LIMIT: env.DAILY_CHAT_LIMIT ?? "14",
+    DAILY_STT_LIMIT: env.DAILY_STT_LIMIT ?? "3",
+    DAILY_TTS_LIMIT: env.DAILY_TTS_LIMIT ?? "3",
+    DAILY_TRANSLATE_LIMIT: env.DAILY_TRANSLATE_LIMIT ?? "3",
+    DAILY_PRISM_LIMIT: env.DAILY_PRISM_LIMIT ?? "4",
+    DAILY_DICTATE_LIMIT: env.DAILY_DICTATE_LIMIT ?? "4",
+    COACH_API_KEY: env.COACH_API_KEY,
+    COACH_ORG_ID: env.COACH_ORG_ID,
+    COACH_WORKSPACE_ID: env.COACH_WORKSPACE_ID,
+    COACH_APP_ID: env.COACH_APP_ID,
+    COACH_VERSION: env.COACH_VERSION,
+    DAILY_COACH_LIMIT: env.DAILY_COACH_LIMIT,
+    DAILY_DOCUMENT_LIMIT: env.DAILY_DOCUMENT_LIMIT,
+    DAILY_DOCUMENT_READ_LIMIT: env.DAILY_DOCUMENT_READ_LIMIT,
+    DAILY_ANALYSIS_LIMIT: env.DAILY_ANALYSIS_LIMIT,
+    ANALYSIS_MODEL: env.ANALYSIS_MODEL,
+  };
 }

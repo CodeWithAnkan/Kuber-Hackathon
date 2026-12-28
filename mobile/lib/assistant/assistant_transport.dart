@@ -15,6 +15,7 @@ import 'dictation.dart';
 
 /// AssistantDevice owns the session and supplies a renewing transport.
 abstract interface class AssistantTransport {
+  Future<CoachTicket> coach();
   String get documentKey;
   Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime);
   Future<Map<String, dynamic>> readDocument(String id, {bool results = false});
@@ -67,6 +68,8 @@ final class RenewingTransport implements AssistantTransport {
   final Future<void> Function() renew;
   final DateTime Function() now;
   Future<void>? _pending;
+  @override
+  Future<CoachTicket> coach() => _protected(inner.coach);
   int _generation = 0;
 
   Future<T> _protected<T>(Future<T> Function() send) async {
@@ -156,6 +159,10 @@ final class HttpAssistantTransport implements AssistantTransport {
   final http.Client Function() createClient;
   final DateTime Function() now;
   final _active = <Completer<void>>{};
+
+  @override
+  Future<CoachTicket> coach() async =>
+      CoachTicket.parse(await _request('coach', body: const {}));
 
   @override
   void cancel() {
@@ -618,6 +625,41 @@ void Function(AssistantToolCall) _checkContext(ChatTurn turn, DateTime today) {
 }
 
 const _invalid = AssistantFailure(FailureCode.validation);
+
+/// Ephemeral SDK input. Never store this with the assistant conversation.
+final class CoachTicket {
+  CoachTicket._(this.fields);
+  final Map<String, Object> fields;
+  factory CoachTicket.parse(Map<String, dynamic> data) {
+    final url = _required(data['url']);
+    final uri = Uri.tryParse(url);
+    final version = data['version'];
+    if (url.length > 8192 ||
+        uri == null ||
+        !RegExp(r'^wss://[a-z0-9.-]+\.sarvam\.ai/').hasMatch(url) ||
+        uri.hasFragment ||
+        uri.userInfo.isNotEmpty ||
+        version is! int ||
+        version <= 0)
+      throw _bad;
+    String id(String field) {
+      final value = _required(data[field]);
+      if (!RegExp(r'^[a-zA-Z0-9_.:-]{1,160}$').hasMatch(value)) throw _bad;
+      return value;
+    }
+
+    return CoachTicket._(
+      Map.unmodifiable({
+        for (final key in ['org_id', 'workspace_id', 'app_id', 'reference_id'])
+          key: id(key),
+        'version': version,
+        'url': url,
+        'user_identifier': id('requestId'),
+      }),
+    );
+  }
+}
+
 const _bad = AssistantFailure(FailureCode.upstreamBadResponse);
 const _large = AssistantFailure(FailureCode.tooLarge);
 

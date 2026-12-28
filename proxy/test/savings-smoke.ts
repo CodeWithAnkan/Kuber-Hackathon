@@ -189,6 +189,7 @@ export async function savingsRun(
       ...limits,
       apiKey,
       daily: {
+        coach: 0,
         documents: 0,
         documentRead: 0,
         analysis: 0,

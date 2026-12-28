@@ -74,8 +74,12 @@ zero state
 
 # Markdown documentation
 *.md
-!README.md
-!/docs/hackathon/day-2.md
+!/README.md
+
+# Local Cowork outputs and Kotlin build state
+/*.xlsx
+/mobile/android/.kotlin/
+/mobile/android/kuber-hackathon-release.sha256
 
 # Proxy configuration and build
 !/proxy/.env.example

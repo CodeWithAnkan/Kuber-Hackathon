@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import android.graphics.Bitmap
@@ -25,15 +27,29 @@ import kotlin.math.roundToInt
 class SummaryProvider : FileProvider()
 
 class MainActivity : FlutterActivity() {
+    private var coach: CoachSession? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
     private val pickRequest = 6231
     private val exportRequest = 6232
     private var exportCsv: String? = null
+    private val challengeRequest = 6235
+    private var approvedChallenge: String? = null
     private var backupFile: File? = null
     private val backupPickRequest = 6233
     private val installRequest = 6234
     private var widgetChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        approvedChallenge = savedInstanceState?.getString("kuber.approvedChallenge")
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        // The system picker may outlive Flutter. Only retain the approved, bounded brief.
+        approvedChallenge?.let { outState.putString("kuber.approvedChallenge", it) }
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -44,6 +60,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        coach = CoachSession(this, engine.dartExecutor.binaryMessenger)
         val widgets = MethodChannel(engine.dartExecutor.binaryMessenger, "kuberai/widgets")
         widgets.setMethodCallHandler { call, result ->
             try {
@@ -145,22 +162,34 @@ class MainActivity : FlutterActivity() {
                             result.error("access", "Cannot open this document", null)
                         }
                     }
-                    "saveCsv" -> {
+                    "openCowork" -> {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://indus.sarvam.ai/indus")))
+                            result.success(null)
+                        } catch (_: Exception) {
+                            result.error("browser", "Cannot open Cowork", null)
+                        }
+                    }
+                    "saveCsv", "saveChallenge" -> {
                         if (pending != null) {
                             result.error("busy", "Picker already open", null)
                         } else {
+                            val challenge = call.method == "saveChallenge"
                             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
-                                type = "text/csv"
+                                type = if (challenge) "text/markdown" else "text/csv"
                                 putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                                putExtra(Intent.EXTRA_TITLE, "Kuber-ledger.csv")
+                                putExtra(Intent.EXTRA_TITLE, if (challenge) "kuber-savings-challenge.md" else "Kuber-ledger.csv")
                             }
                             try {
-                                exportCsv = call.arguments as String
+                                val text = call.arguments as String
+                                if (challenge) require(text.length in 1..4096)
+                                if (challenge) approvedChallenge = text else exportCsv = text
                                 pending = result
-                                startActivityForResult(intent, exportRequest)
+                                startActivityForResult(intent, if (challenge) challengeRequest else exportRequest)
                             } catch (_: Exception) {
                                 pending = null
+                                approvedChallenge = null
                                 exportCsv = null
                                 result.error("export", "Cannot choose a file", null)
                             }
@@ -339,13 +368,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun background(result: MethodChannel.Result, work: () -> Any) {
+    private fun background(result: MethodChannel.Result?, work: () -> Any) {
         worker.execute {
             try {
                 val value = work()
-                runOnUiThread { result.success(value) }
+                runOnUiThread { result?.success(value) }
             } catch (e: Exception) {
-                runOnUiThread { result.error("document", "Cannot read this document", null) }
+                runOnUiThread {
+                    if (result != null) result.error("document", "Cannot read this document", null)
+                    else Toast.makeText(applicationContext, "Could not save the challenge", Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -363,22 +395,25 @@ class MainActivity : FlutterActivity() {
             result.success(hasPermission)
             return
         }
-        if (requestCode == exportRequest) {
-            val result = pending ?: return
-            val csv = exportCsv
-            val backup = backupFile
+        if (requestCode == exportRequest || requestCode == challengeRequest) {
+            val challenge = requestCode == challengeRequest
+            val result = pending
+            if (result == null && !challenge) return
+            val text = if (challenge) approvedChallenge else exportCsv
+            val backup = if (challenge) null else backupFile
             backupFile = null
             pending = null
             exportCsv = null
+            approvedChallenge = null
             val uri = data?.data
-            if (resultCode != Activity.RESULT_OK || uri == null || (csv == null && backup == null)) {
-                result.success(null)
+            if (resultCode != Activity.RESULT_OK || uri == null || (text == null && backup == null)) {
+                result?.success(null)
                 return
             }
             background(result) {
                 requireNotNull(contentResolver.openOutputStream(uri, "wt")).use {
                     if (backup != null) backup.inputStream().use { input -> input.copyTo(it) }
-                    else it.write(csv!!.toByteArray(Charsets.UTF_8))
+                    else it.write(text!!.toByteArray(Charsets.UTF_8))
                 }
                 uri.toString()
             }
@@ -443,7 +478,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStop() {
+        coach?.stop()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        coach?.stop()
         worker.shutdown()
         super.onDestroy()
     }
