@@ -228,6 +228,76 @@ flowchart TD
 | **Content Studio** | Supplies the Hindi and Bengali dubs bundled with the app. |
 | **Indus Cowork** | Creates an editable tracker in an external workspace after user approval. |
 
+### How each Sarvam integration works
+
+Follow the data through Kuber’s eleven Sarvam integrations. These animated architecture diagrams illustrate the implemented workflows using synthetic examples; they are not recordings of live provider calls.
+
+#### Sarvam 105B — Grounded financial conversation
+
+![Sarvam 105B: Ask about money → 105B + tools → Verified totals → Render answer](assets/sarvam-flows/sarvam-105b.gif)
+
+Model requests tools; Kuber validates, computes and controls ledger access.
+
+#### Saaras v4 — Speak a question instead of typing
+
+![Saaras v4: Record speech → Validate audio → Transcribe → Review & send](assets/sarvam-flows/saaras-v4.gif)
+
+Transcription does not write to the ledger. Sending to chat is a separate action.
+
+#### Bulbul v4 Flash — Hear financial guidance in your language
+
+![Bulbul v4 Flash: Select answer → Send speech text → Synthesize speech → Play response](assets/sarvam-flows/bulbul-v4-flash.gif)
+
+Only selected speech text goes to synthesis; authoritative numbers stay local.
+
+#### Mayura v1 — Bridge mixed-language conversations
+
+![Mayura v1: Mixed input → Guard the text → Translate → Use translated text](assets/sarvam-flows/mayura-v1.gif)
+
+Financial amounts, dates and structured tool payloads stay outside translation.
+
+#### Sarvam Prism — Turn financial context into assessments
+
+![Sarvam Prism: Preview snapshot → Route request → Assess options → Review insights](assets/sarvam-flows/prism.gif)
+
+Local calculations remain authoritative; the follow-up explanation uses 105B.
+
+#### Sarvam Dictate — One recording, multiple editable entries
+
+![Sarvam Dictate: Record expenses → Dictate → Review drafts → Confirm & save](assets/sarvam-flows/dictate.gif)
+
+Each draft is editable; no expense is recorded until explicit confirmation.
+
+#### Document AI — From receipt or invoice to a reviewed entry
+
+![Document AI: Preview receipt → Extract fields → Review details → Confirm entry](assets/sarvam-flows/document-ai.gif)
+
+No automatic posting. Flagged refunds and internal transfers are blocked.
+
+#### Token Factory — Compare two financial strategies
+
+![Token Factory: Set savings goal → Specialist model → Validate scenarios → Compare options](assets/sarvam-flows/token-factory.gif)
+
+The server selects the specialist model; Kuber validates its proposed figures.
+
+#### Voice Agents — Talk to the Kuber Savings Coach
+
+![Voice Agents: Open coach → Signed ticket → Live conversation → End session](assets/sarvam-flows/voice-agents.gif)
+
+The coach does not access Kuber’s ledger or accounts.
+
+#### Content Studio — Dub once, learn offline in the app
+
+![Content Studio: Original lesson → Dub lesson → Review & bundle → Learn with Kuber](assets/sarvam-flows/content-studio.gif)
+
+Content Studio runs during production of the lessons, not on each playback.
+
+#### Indus Cowork — Export a practical seven-day savings challenge
+
+![Indus Cowork: Preview challenge → Export brief → Cowork skill → Editable tracker](assets/sarvam-flows/indus-cowork.gif)
+
+User controls the handoff. The published skill demo used its bundled brief.
+
 ### Eleven supported languages
 
 | Language | Code | Language | Code |
