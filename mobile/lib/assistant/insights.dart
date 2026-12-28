@@ -95,6 +95,9 @@ final class StrategyCandidate {
   }
 }
 
+typedef TrendRange = ({DateTime start, DateTime end});
+typedef DiscussionTurn = ({String? question, String text});
+
 final class FinancialSnapshot {
   static const lifetime = Duration(minutes: 2);
 
@@ -103,6 +106,7 @@ final class FinancialSnapshot {
     this.created,
     this._version,
     Map<String, int> values, {
+    this.monthToDate = false,
     this.category,
     this.plans = const [],
     this.spending = const {},
@@ -116,6 +120,30 @@ final class FinancialSnapshot {
   final DateTime created;
   final (int, int) _version;
   final String? category;
+  final bool monthToDate;
+  static List<TrendRange> periods(DateTime now, bool partial) {
+    final last = DateTime(now.year, now.month, 0).day;
+    final days = now.day < last ? now.day : last;
+    return [
+      for (final offset in partial ? [0, 1] : [1, 2])
+        (
+          start: DateTime(now.year, now.month - offset),
+          end: partial
+              ? DateTime(now.year, now.month - offset, days)
+              : DateTime(now.year, now.month - offset + 1, 0),
+        ),
+    ];
+  }
+
+  List<TrendRange> get ranges => periods(created, monthToDate);
+  String get usedPercent {
+    final cap = amounts['budgetPaise']!;
+    final tenths = (amounts['spentPaise']! * 1000 + cap ~/ 2) ~/ cap;
+    return (tenths ~/ 10).toString() +
+        (tenths % 10 == 0 ? '' : '.' + (tenths % 10).toString()) +
+        '%';
+  }
+
   final Map<String, int> amounts;
   final List<SavingsPlan> plans;
   // Local detail only. Never serialize into the shared aggregate contract.
@@ -133,6 +161,13 @@ final class FinancialSnapshot {
     'asOf': day(created),
     'facts': {
       'topic': topic.name,
+      if (topic == InsightTopic.compare) ...{
+        'comparison': monthToDate ? 'monthToDate' : 'completed',
+        'periods': [
+          for (final range in ranges)
+            {'start': day(range.start), 'end': day(range.end)},
+        ],
+      },
       if (category != null) 'category': category,
       ...amounts,
     },
@@ -154,6 +189,7 @@ final class FinancialSnapshot {
     int? reserve,
     Set<String> excluded = const {},
     (StrategyCandidate, StrategyCandidate)? alternatives,
+    void Function(List<TrendRange>)? onMissing,
   }) async {
     final version = await ledgerVersion(ledger);
     final start = DateTime(now.year, now.month);
@@ -161,6 +197,7 @@ final class FinancialSnapshot {
     return ledger.transaction(() async {
       FinancialSnapshot build(
         Map<String, int> values, {
+        bool monthToDate = false,
         String? category,
         List<SavingsPlan> plans = const [],
         Map<String, int> spending = const {},
@@ -171,29 +208,41 @@ final class FinancialSnapshot {
         version,
         values,
         category: category,
+        monthToDate: monthToDate,
         plans: List.unmodifiable(plans),
         spending: spending,
         previous: previous,
       );
       int sum(Iterable<Expense> rows) => rows.fold(0, (n, e) => n + e.paise);
-      if (topic == InsightTopic.compare || topic == InsightTopic.savings) {
+      if (topic == InsightTopic.compare) {
+        final missing = <TrendRange>{};
+        for (final partial in [false, true]) {
+          final ranges = periods(now, partial);
+          final rows = <List<Expense>>[];
+          for (final range in ranges) {
+            final end = range.end;
+            final entries = await ledger.expensesBetween(
+              range.start,
+              DateTime(end.year, end.month, end.day + 1),
+            );
+            if (sum(entries) <= 0) missing.add(range);
+            rows.add(entries);
+          }
+          if (rows.every((items) => sum(items) > 0))
+            return build(
+              {'spentPaise': sum(rows.first), 'previousPaise': sum(rows.last)},
+              monthToDate: partial,
+              spending: _breakdown(rows.first),
+              previous: _breakdown(rows.last),
+            );
+        }
+        onMissing?.call(missing.toList());
+        return null;
+      }
+      if (topic == InsightTopic.savings) {
         final entries = await ledger.expensesBetween(previous, start);
         final spent = sum(entries);
         if (spent <= 0) return null;
-        if (topic == InsightTopic.compare) {
-          final priorEntries = await ledger.expensesBetween(
-            DateTime(now.year, now.month - 2),
-            previous,
-          );
-          final before = sum(priorEntries);
-          return before <= 0
-              ? null
-              : build(
-                  {'spentPaise': spent, 'previousPaise': before},
-                  spending: _breakdown(entries),
-                  previous: _breakdown(priorEntries),
-                );
-        }
         if (target == null || target <= 0 || target > maxPaise) return null;
         final eligible = eligibleSpending(entries, excluded);
         StrategyCandidate option(int divisor) => StrategyCandidate([

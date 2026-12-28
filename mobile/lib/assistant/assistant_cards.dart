@@ -1,3 +1,4 @@
+import 'ai_theme.dart';
 import 'assistant_response.dart';
 import 'assistant_controller.dart';
 import 'assistant_history.dart';
@@ -65,9 +66,9 @@ class FinancialCard extends StatelessWidget {
     final date =
         data['asOf'] ?? data['period']?['asOf'] ?? data['current']['asOf'];
     final total = data['spentPaise'] as int? ?? 0;
-    return Glass(
+    return AiCard(
       padding: 14,
-      bright: true,
+      tint: AiService.assistant.accent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -123,10 +124,7 @@ class FinancialCard extends StatelessWidget {
             ),
           if (report.percent case final percent?) ...[
             Text(lang.digits('$percent%'), style: heading),
-            LinearProgressIndicator(
-              value: percent.clamp(0, 100) / 100,
-              backgroundColor: edge,
-            ),
+            AiMeter(percent, 100),
           ],
           if (data['commitments'] != null)
             _Value(w('repeat'), lang.digits(data['commitments'].toString())),
@@ -146,11 +144,7 @@ class FinancialCard extends StatelessWidget {
               amount(row['spentPaise'] ?? row['proposedReductionPaise']),
             ),
             if (total > 0 && row['spentPaise'] != null)
-              LinearProgressIndicator(
-                value: ((row['spentPaise'] as int) / total).clamp(0.0, 1.0),
-                borderRadius: BorderRadius.circular(5),
-                backgroundColor: edge,
-              ),
+              AiMeter(row['spentPaise'], total),
             if (row['limitPaise'] != null)
               Text(
                 "${w('budget')} ${amount(row['limitPaise'])} · ${w('left')} ${amount(row['remainingPaise'])}",
@@ -235,18 +229,24 @@ class DraftCard extends StatelessWidget {
                 for (final entry in [
                   ('item', label),
                   ('category', lang.categoryName(category)),
-                  ('₹', amount),
+                  ('value', lang.digits(amount)),
                 ])
                   TextFormField(
                     initialValue: entry.$2,
-                    maxLength: entry.$1 == '₹' ? 13 : 120,
-                    decoration: InputDecoration(labelText: lang.tr(entry.$1)),
+                    maxLength: entry.$1 == 'value' ? 13 : 120,
+                    keyboardType: entry.$1 == 'value'
+                        ? const TextInputType.numberWithOptions(decimal: true)
+                        : TextInputType.text,
+                    decoration: InputDecoration(
+                      labelText: lang.tr(entry.$1),
+                      prefixText: entry.$1 == 'value' ? '₹ ' : null,
+                    ),
                     validator: (v) =>
                         v == null ||
                             v.trim().isEmpty ||
-                            entry.$1 == '₹' &&
+                            entry.$1 == 'value' &&
                                 parsePaise(asciiDigits(v)) == null
-                        ? lang.tr(entry.$1 == '₹' ? 'positive' : 'required')
+                        ? lang.tr(entry.$1 == 'value' ? 'positive' : 'required')
                         : null,
                     onSaved: (v) {
                       switch (entry.$1) {
@@ -296,34 +296,38 @@ class DraftCard extends StatelessWidget {
     final editing = batch.state == DraftState.editing;
     final w = lang.tr;
     if (batch.state == DraftState.discarded) return const SizedBox.shrink();
-    return Glass(
+    return AiCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (editing) Text(w('draft'), style: heading),
+          if (editing)
+            Align(alignment: Alignment.centerLeft, child: AiBadge(w('draft'))),
           if (batch.vendor case final vendor?)
             Text(w('merchant') + ' · ' + vendor, style: caption),
           if (batch.state == DraftState.committed)
             const Icon(Icons.check_circle_outline),
-          TextButton.icon(
-            onPressed: editing
-                ? () async {
-                    final date = await showDatePicker(
-                      locale: lang.locale,
-                      context: context,
-                      initialDate: batch.date,
-                      firstDate: DateTime(1900),
-                      lastDate: DateTime.now(),
-                    );
-                    if (date != null)
-                      await controller.review(row, batch.revise(when: date));
-                  }
-                : null,
-            icon: const Icon(Icons.calendar_today_outlined),
-            label: Text(lang.date(day(batch.date))),
-          ),
           for (final (index, item) in batch.items.indexed) ...[
             const Divider(color: edge),
+            TextButton.icon(
+              onPressed: editing
+                  ? () async {
+                      final date = await showDatePicker(
+                        locale: lang.locale,
+                        context: context,
+                        initialDate: batch.dateFor(item),
+                        firstDate: DateTime(1900),
+                        lastDate: DateTime.now(),
+                      );
+                      if (date != null)
+                        await controller.review(
+                          row,
+                          batch.revise(when: date, itemId: item.operationId),
+                        );
+                    }
+                  : null,
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: Text(lang.date(day(batch.dateFor(item)))),
+            ),
             _Value(
               item.description + ' · ' + lang.categoryName(item.category),
               lang.amount(item.amountPaise),

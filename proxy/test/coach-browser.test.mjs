@@ -79,8 +79,11 @@ test("bundled browser SDK consumes one signed URL, waits for ack, relays transcr
   });
   assert.deepEqual(events, [
     ["active", ""],
+    ["listening", ""],
     ["bot", "Hello"],
   ]);
+  assert.equal(page.setCoachMuted(true), true);
+  assert.equal(page.setCoachMuted(false), false);
   await page.stopCoach();
   await session;
   assert.ok(stopped);

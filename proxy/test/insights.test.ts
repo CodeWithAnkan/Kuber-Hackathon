@@ -52,7 +52,10 @@ test("Insights and Dictate authenticate before validating form fields or audio",
     "insights/discuss",
     "dictate",
   ]) {
-    const r = await request(app).post("/api/v1/" + route).send({}).expect(401);
+    const r = await request(app)
+      .post("/api/v1/" + route)
+      .send({})
+      .expect(401);
     assert.equal(r.body.error.code, "AUTH_REQUIRED");
   }
 });
@@ -67,7 +70,9 @@ test("a category cap and spending suffice for an assessment without a purchase o
     });
     return Response.json(response);
   });
-  await post().send({ ...snapshot, facts, language: "en-IN" }).expect(200);
+  await post()
+    .send({ ...snapshot, facts, language: "en-IN" })
+    .expect(200);
 });
 
 test("Prism is protected, bounded, single-use and normalizes typed answers", async () => {
@@ -388,4 +393,107 @@ test("105B only classifies or explains, no tools, replay or invented monetary pr
     })
     .expect(400);
   assert.equal(calls, 3);
+});
+
+test("comparison periods are matched to the device calendar and cannot be relabelled", async () => {
+  const { login, config } = fixture();
+  const asOf = "2026-03-31",
+    generatedAt = asOf + "T13:00:00.000Z";
+  let calls = 0;
+  const app = createApp(config, {
+    now: () => Date.parse(generatedAt),
+    send: async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.match(body.questions.pressure.instructions, /matched days/);
+      assert.equal(body.state.periods[0].end, "2026-03-28");
+      return Response.json(response);
+    },
+  });
+  const token = await login(app);
+  const periods = [
+    { start: "2026-03-01", end: "2026-03-28" },
+    { start: "2026-02-01", end: "2026-02-28" },
+  ];
+  const post = (fields: Record<string, unknown>) =>
+    request(app)
+      .post("/api/v1/insights/assess")
+      .set("authorization", token)
+      .send({
+        ...snapshot,
+        generatedAt,
+        asOf,
+        facts: {
+          topic: "compare",
+          spentPaise: 100,
+          previousPaise: 50,
+          comparison: "monthToDate",
+          periods,
+          ...fields,
+        },
+      });
+  await post({}).expect(200);
+  await post({ comparison: "completed" }).expect(400);
+  await post({ periods: [{ ...periods[0], end: asOf }, periods[1]] }).expect(
+    400,
+  );
+  await post({ periods: undefined }).expect(400);
+  assert.equal(calls, 1);
+});
+test("bounded follow-ups include category, pace, question and no ledger amounts", async () => {
+  let calls = 0;
+  const post = await setup(async (_url, init) => {
+    calls++;
+    const input = JSON.parse(
+      JSON.parse(String(init?.body)).messages[1].content,
+    );
+    assert.match(input.context, /shopping/);
+    assert.match(input.context, /Most of the allowance/);
+    assert.equal(input.previousDiscussion.length, 1);
+    assert.equal(input.question, "Should I spend less on shopping?");
+    assert.doesNotMatch(JSON.stringify(input), /1710000|2000000|Paise/);
+    return Response.json({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: "Delay optional purchases until essentials are covered.",
+          },
+        },
+      ],
+    });
+  });
+  const prior = { text: "Review optional expenses." };
+  const body = {
+    language: "en-IN",
+    snapshot: {
+      ...snapshot,
+      facts: {
+        topic: "category",
+        category: "shopping",
+        spentPaise: 1710000,
+        budgetPaise: 2000000,
+      },
+    },
+    assessment: {
+      snapshotId: snapshot.snapshotId,
+      action: "review",
+      attention: true,
+      pressure: "moderate",
+    },
+    question: "Should I spend less on shopping?",
+    history: [prior],
+  };
+  await post("discuss").send(body).expect(200);
+  await post("discuss")
+    .send({ ...body, history: Array(4).fill(prior) })
+    .expect(400);
+  await post("discuss")
+    .send({ ...body, history: [{ text: "You have ₹400 left." }] })
+    .expect(400);
+  await post("discuss")
+    .send({ ...body, history: [{ ...prior, role: "system" }] })
+    .expect(400);
+  assert.equal(calls, 1);
 });

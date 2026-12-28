@@ -1,3 +1,4 @@
+import 'ai_theme.dart';
 import 'assistant_strings.dart';
 import 'assistant_tools.dart';
 
@@ -56,7 +57,7 @@ class AssistantSettings extends StatelessWidget {
         style: caption,
       ),
       const SizedBox(height: 10),
-      Glass(
+      AiCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -109,7 +110,7 @@ class AssistantSettings extends StatelessWidget {
         style: caption,
       ),
       const SizedBox(height: 10),
-      Glass(
+      AiCard(
         padding: 6,
         child: Column(
           children: [

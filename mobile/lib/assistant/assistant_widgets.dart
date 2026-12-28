@@ -1,6 +1,7 @@
+import 'ai_theme.dart';
+import 'ai_motion.dart';
 import 'personal_language.dart';
 import 'assistant_strings.dart';
-import 'assistant_config.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -8,198 +9,96 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../carbon.dart';
 import 'assistant_controller.dart';
 import 'assistant_voice.dart';
-import 'assistant_settings.dart';
-
-class MetalOrb extends StatelessWidget {
-  const MetalOrb(this.icon, {super.key, this.size = 108});
-  final IconData icon;
-  final double size;
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * .07),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: edge),
-        boxShadow: glow,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: glow,
-          border: Border.all(color: Colors.white38),
-          gradient: const RadialGradient(
-            center: Alignment(-.4, -.55),
-            radius: .95,
-            colors: [
-              ice,
-              Color(0xffa4a5aa),
-              Color(0xff46474b),
-              Color(0xff1d1e22),
-            ],
-            stops: [0, .32, .75, 1],
-          ),
-        ),
-        child: Icon(icon, color: coal, size: size * .32),
-      ),
-    ),
-  );
-}
 
 class AssistantWelcome extends StatelessWidget {
   const AssistantWelcome(this.controller, this.select, {super.key});
   final AssistantController controller;
   final ValueChanged<String> select;
-  static const prompts = [
-    (
-      Icons.donut_large,
-      'Where did my money go?',
-      'By category',
-      'How much have I spent this month by category?',
-    ),
-    (
-      Icons.savings_outlined,
-      'Help me save more',
-      'Monthly target',
-      'How can I reduce my spending by ₹5,000 a month?',
-    ),
-    (
-      Icons.query_stats,
-      'Analyse my spending',
-      'Compare months',
-      'Compare this month’s spending with last month.',
-    ),
-    (
-      Icons.receipt_long_outlined,
-      'What’s due?',
-      'Outstanding bills',
-      'What bills are outstanding?',
-    ),
-  ];
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (controller.language != AssistantLanguage.english)
-        Text(controller.language.label, style: caption)
-      else
-        LanguagePicker(controller),
-      const SizedBox(height: 24),
-      const MetalOrb(Icons.auto_awesome),
-      const SizedBox(height: 18),
-      Text(
-        controller.language != AssistantLanguage.english
-            ? controller.language.tr('ask')
-            : 'How can I help\nyou save today?',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: ice,
-          fontSize: 28,
-          height: 1.1,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -.9,
-        ),
+  Widget build(BuildContext context) {
+    final l = controller.language;
+    final prompts = [
+      (
+        Icons.savings_outlined,
+        l.index == 0 ? 'How can I save ₹5,000 this month?' : l.tr('savingsQ'),
       ),
-      const SizedBox(height: 28),
-      if (controller.language == AssistantLanguage.english)
-        const Text('Ask about your finances', style: caption),
-      const SizedBox(height: 10),
-      LayoutBuilder(
-        builder: (context, box) {
-          final single =
-              box.maxWidth < 270 ||
-              MediaQuery.textScalerOf(context).scale(14) > 18;
-          final tiles = <Widget>[
-            for (final (icon, label, detail, prompt)
-                in (controller.language == AssistantLanguage.english
-                    ? prompts
-                    : [
-                        for (final entry in [
-                          (Icons.account_balance_wallet_outlined, 'budget'),
-                          (Icons.savings_outlined, 'save'),
-                          (Icons.donut_large, 'spent'),
-                          (Icons.receipt_long_outlined, 'bills'),
-                        ])
-                          (
-                            entry.$1,
-                            controller.language.tr(entry.$2),
-                            controller.language.label,
-                            controller.language.tr(entry.$2),
-                          ),
-                      ]))
-              Glass(
-                padding: 14,
-                onTap: () => select(prompt),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      (Icons.receipt_long_outlined, l.tr('billsQ')),
+      (Icons.account_balance_wallet_outlined, l.tr('budgetQ')),
+      (
+        Icons.donut_large,
+        l.index == 0 ? 'Where did my money go by category?' : l.tr('categoryQ'),
+      ),
+      (Icons.query_stats, l.tr('compareQ')),
+    ];
+    final accent = AiService.assistant.accent;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 34),
+        Center(
+          child: AiCard(
+            tint: accent,
+            padding: 17,
+            child: const SizedBox(width: 40, child: AiWave(height: 27)),
+          ),
+        ),
+        aiGap,
+        Center(child: AiBadge(l.tr('readyAi'))),
+        aiGap,
+        Text(
+          l.index == 0
+              ? 'Ask about your spending, bills or savings'
+              : l.tr('ask'),
+          textAlign: TextAlign.center,
+          style: aiTitle,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          l.index == 0
+              ? 'Speak or type in English or 10 Indian languages. You review each expense before saving.'
+              : l.tr('retention'),
+          style: caption.copyWith(height: 1.5),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 24),
+        Text(
+          l.index == 0 ? 'SUGGESTED PROMPTS' : l.tr('ask'),
+          style: caption.copyWith(
+            fontSize: 12,
+            letterSpacing: .5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        for (final (i, p) in prompts.indexed)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Reveal(
+              order: i,
+              AiCard(
+                padding: 13,
+                onTap: () => select(p.$2),
+                child: Row(
                   children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white10,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Icon(icon, size: 19),
-                      ),
+                    AiCard(
+                      padding: 8,
+                      radius: 11,
+                      tint: accent,
+                      child: Icon(p.$1, size: 18, color: accent),
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
-                        color: ice,
-                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(p.$2, style: aiLabel.copyWith(fontSize: 14)),
                     ),
-                    const SizedBox(height: 4),
-                    Text(detail, style: caption),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.arrow_forward, color: silver, size: 18),
                   ],
                 ),
               ),
-          ];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < tiles.length; i += single ? 1 : 2) ...[
-                if (i > 0) const SizedBox(height: 10),
-                if (single)
-                  tiles[i]
-                else
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: tiles[i]),
-                        const SizedBox(width: 10),
-                        Expanded(child: tiles[i + 1]),
-                      ],
-                    ),
-                  ),
-              ],
-            ],
-          );
-        },
-      ),
-      const SizedBox(height: 18),
-      Row(
-        children: [
-          const Icon(Icons.shield_outlined, size: 18, color: silver),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              controller.language.index == 0
-                  ? 'Only approved Personal summaries are shared with Sarvam AI.'
-                  : controller.language.tr('retention'),
-              style: caption,
             ),
           ),
-        ],
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class UserBubble extends StatelessWidget {
@@ -212,8 +111,10 @@ class UserBubble extends StatelessWidget {
       margin: const EdgeInsets.only(left: 36, top: 10, bottom: 18),
       padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
       decoration: const BoxDecoration(
-        color: ice,
-        boxShadow: glow,
+        gradient: LinearGradient(
+          colors: [Color(0xff1d2b47), Color(0xff25223e)],
+        ),
+        border: Border.fromBorderSide(BorderSide(color: Color(0x504f8eff))),
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(20),
           topRight: Radius.circular(4),
@@ -226,7 +127,7 @@ class UserBubble extends StatelessWidget {
         child: SelectableText(
           text,
           style: const TextStyle(
-            color: coal,
+            color: ice,
             fontWeight: FontWeight.w600,
             height: 1.4,
           ),
@@ -277,16 +178,31 @@ class ReplyCard extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Row(
+      Row(
         children: [
-          MetalOrb(Icons.auto_awesome, size: 30),
-          SizedBox(width: 8),
-          Expanded(child: Text('Kuber AI', style: heading)),
-          Text('Sarvam 105B', style: caption),
+          AiCard(
+            padding: 8,
+            radius: 10,
+            tint: AiService.assistant.accent,
+            child: Icon(
+              Icons.graphic_eq,
+              color: AiService.assistant.accent,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              AiService.assistant.title(context.personal),
+              style: aiLabel,
+            ),
+          ),
+          const SizedBox(width: 6),
+          const AiBadge('105B'),
         ],
       ),
       const SizedBox(height: 10),
-      Glass(
+      AiCard(
         padding: 14,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -383,11 +299,10 @@ class VoicePanel extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 44),
-              MetalOrb(
-                voice.speaking == null
-                    ? Icons.graphic_eq
-                    : Icons.volume_up_outlined,
-                size: 158,
+              AiOrb(
+                size: 194,
+                still: stage == VoiceStage.paused,
+                icon: stage == VoiceStage.paused ? Icons.pause : null,
               ),
               const SizedBox(height: 24),
               Semantics(
@@ -397,7 +312,9 @@ class VoicePanel extends StatelessWidget {
               const SizedBox(height: 14),
               if (recording) ...[
                 Text(
-                  '${voice.chat.detect ? (lang.index == 0 ? 'Auto-detect' : lang.tr('languageVoice')) : voice.chat.language.label} · ${elapsed(voice.seconds)} / 00:25',
+                  lang.digits(
+                    '${voice.chat.detect ? (lang.index == 0 ? 'Auto-detect' : lang.tr('languageVoice')) : voice.chat.language.label} · ${elapsed(voice.seconds)} / 00:25',
+                  ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -434,7 +351,7 @@ class VoicePanel extends StatelessWidget {
                                 ),
                                 height: 4 + weight * level * 48,
                                 decoration: BoxDecoration(
-                                  color: ice,
+                                  color: AiService.assistant.accent,
                                   borderRadius: BorderRadius.circular(3),
                                 ),
                               ),
@@ -457,7 +374,7 @@ class VoicePanel extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
               ] else if (playing) ...[
-                Glass(
+                AiCard(
                   child: Text(
                     voice.speaking!,
                     style: const TextStyle(height: 1.5),
@@ -489,7 +406,7 @@ class VoicePanel extends StatelessWidget {
                   },
                 ),
               ] else
-                const LinearProgressIndicator(),
+                const AiWave(),
             ],
           ),
         ),

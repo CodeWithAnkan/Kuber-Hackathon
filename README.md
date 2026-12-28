@@ -76,20 +76,31 @@ Kuber supports **English and ten Indian languages** across its multilingual assi
 
 ### 4. Review a receipt or compare savings strategies
 
-Open **Personal AI → Financial Insights** to review a receipt or compare savings strategies. Both features require a connection and available gateway quota.
+In the redesigned build, tap the round **Kuber AI** button at the lower left of Personal Home. Choose **Smart Document Capture** or **Deep Financial Analysis**. Both require a connection and available gateway quota. In the published v0.6.0 APK these workflows are inside Financial Insights.
 
 - **Smart document capture** lets you review a camera photo, a gallery image or the first page of a PDF before upload. Check the extracted fields and confidence warnings, choose expense or bill, then edit and confirm. Only the reviewed total enters the ledger. Refunds and transfers flagged during review are blocked.
-- **Potential savings → Deep financial analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
+- **Deep Financial Analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
 
 ### 5. Learn, practise and track savings
 
-Open **Kuber AI → Financial Insights** and scroll below Review. These actions have no access to ledger entries.
+In the redesigned build, open **Kuber AI** and choose **Learn with Kuber**, **Savings Coach** or **Savings Planner** directly. In the published v0.6.0 APK, open Financial Insights and scroll below Review. These three services have no access to ledger entries.
 
 - **Learn with Kuber** plays a 24-second example offline in [English](mobile/assets/lesson/en-IN.mp4), [Hindi](mobile/assets/lesson/hi-IN.mp4) or [Bengali](mobile/assets/lesson/bn-IN.mp4). Both translated tracks came from one Sarvam Content Studio job. We corrected the spoken fee in each dub to match ₹50 × 3 = ₹150.
-- **Talk to Kuber** completed a live three-turn English conversation through the gateway and bundled Web SDK with synthetic speech. Version 3 discussed a ₹1,500 goal and confirmed it could not read the ledger. A live Hindi call, microphone capture, speaker playback and session cleanup and recovery on a physical Android phone remain to be checked. The gateway disables new sessions by default.
-- **Make my savings plan** previews a seven-day challenge. Approve the Markdown export, save it, copy the prompt and open Indus Cowork externally. Kuber leaves attachment and submission to you. A direct Cowork run produced a sample workbook. A separate run invoked the published `kuber-savings-challenge` skill with its bundled ₹500 demo brief and produced an editable tracker. For a different goal, check which brief Cowork uses before relying on the result.
+- **Savings Coach** (previously Talk to Kuber) completed a live three-turn English conversation through the gateway and bundled Web SDK with synthetic speech. Version 3 discussed a ₹1,500 goal and confirmed it could not read the ledger. A live Hindi call, microphone capture, speaker playback and session cleanup and recovery on a physical Android phone remain to be checked. The gateway disables new sessions by default.
+- **Savings Planner** previews a seven-day challenge. Approve the Markdown export, save it, copy the prompt and open Indus Cowork externally. Kuber leaves attachment and submission to you. A direct Cowork run produced a sample workbook. A separate run invoked the published `kuber-savings-challenge` skill with its bundled ₹500 demo brief and produced an editable tracker. For a different goal, check which brief Cowork uses before relying on the result.
 
 The app creates the brief on the phone. Only attach the file after reviewing the goal and protected expenses. Keep the returned workbook separate from the ledger.
+
+### How the new AI screens use your data
+
+This branch keeps the published app version. The launcher opens eight destinations. Smart Voice Entry and Smart Document Capture use their original review screens. Back or a tap outside closes the launcher.
+
+- **Kuber Assistant** keeps up to 20 exchanges on the device. Only reviewed expense drafts can be saved. The chat has no budget editing action.
+- **Financial Insights** offers six checks. A local review comes before approval to share. Bars use recorded amounts or a displayed target. Prism returns a pressure label, an action and a review flag. There is no numerical health score. Explanations and follow-ups use separate 105B requests.
+- **Deep Financial Analysis** shows the eligible completed month and prior month when available. The activity indicator lasts only while the request and local validation are in progress. Both projections use validated monthly reductions. A seven-day challenge can reuse the entered target only if you select it. Kuber does not convert a projection into a weekly target.
+- **Savings Coach** uses the existing bundled Web SDK. The orb reacts to input or output levels. A submitted user transcript can indicate that a reply is pending. The end view shows the elapsed call time, selected call language and available transcript. The app does not generate takeaways.
+- **Savings Planner** lets you edit the goal and choose optional actions before approving an English Markdown brief. Essentials stay protected. You attach the file and submit the prompt in Cowork. Check the workbook goal against the brief, especially if it differs from the bundled example. Kuber does not import the workbook.
+- **Learn with Kuber** has one offline lesson, three bundled tracks and a full-screen player. The player supplies the elapsed time and duration. The app’s eleven interface languages do not expand the available lesson or call languages.
 
 ## Repository Architecture
 
@@ -343,7 +354,7 @@ The mobile app owns the ledger, financial tools, validation and confirmation flo
 
 1. Download and install the [Kuber v0.6.0 Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.6.0/kuber-signed.apk).
 2. Add a few sample expenses, a monthly budget and (optionally) an outstanding bill.
-3. Open Kuber AI from Personal Home and review the consent information before activating AI.
+3. Open Kuber AI from Personal Home, choose Kuber Assistant if the launcher appears, and review the consent information before activating AI.
 4. Try **Financial Insights** with a budget or category question.
 5. Try **Record Expenses** and speak two or three synthetic purchases.
 6. Edit a draft, confirm it, and verify the saved entries in your ledger.

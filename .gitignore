@@ -60,6 +60,8 @@ sarvam-test-report*.json*
 live-test-report*.json*
 
 # UI design references and previews
+/Ai Screens.zip
+/Ai Screens/
 mobile/stitch_liquid_glass_expense_tracker/
 mobile/ui-previews/
 stitch_migrated_copy_of_liquid_glass_expense_tracker

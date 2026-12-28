@@ -1,11 +1,36 @@
 import '../ledger.dart';
-import 'insights.dart';
 import 'savings_calculator.dart';
+import 'insights.dart';
+import 'assistant_tools.dart' show discretionaryCategories;
+
+final class SavingsEvidence {
+  SavingsEvidence(this.month, List<Expense> rows, Set<String> excluded)
+    : categories = Set.unmodifiable(
+        discretionaryCategories.difference(excluded),
+      ),
+      count = rows.where((e) => eligibleExpense(e, excluded)).length,
+      totals = Map.unmodifiable(eligibleSpending(rows, excluded));
+  final DateTime month;
+  final int count;
+  final Set<String> categories;
+  final Map<String, int> totals;
+  int get total => totals.values.fold(0, (a, b) => a + b);
+  int get capacity => totals.values.fold(0, (a, b) => a + b ~/ 5);
+  // Two distinct positive reductions require at least two paise of capacity.
+  (String, int)? get minimum {
+    if (capacity >= 2 || categories.isEmpty) return null;
+    final best = categories.reduce(
+      (a, b) => (totals[a] ?? 0) % 5 >= (totals[b] ?? 0) % 5 ? a : b,
+    );
+    return (best, (2 - capacity) * 5 - (totals[best] ?? 0) % 5);
+  }
+}
 
 /// Local review input for specialist savings proposals. The gateway contract
 /// determines which fields the consent screen can authorize for transmission.
 final class DeepAnalysisReview {
   DeepAnalysisReview._(
+    this.evidence,
     this.reviewedAt,
     this.month,
     this.monthlyTargetPaise,
@@ -16,6 +41,7 @@ final class DeepAnalysisReview {
     this._excluded,
   );
 
+  final SavingsEvidence evidence;
   final DateTime reviewedAt;
   final DateTime month;
   final int monthlyTargetPaise;
@@ -44,6 +70,7 @@ final class DeepAnalysisReview {
     required int targetPaise,
     required int months,
     Set<String> excluded = const {},
+    void Function(SavingsEvidence)? onMissing,
   }) async {
     final monthly = monthlyGoal(targetPaise, months);
     if (monthly == null) return null;
@@ -61,12 +88,15 @@ final class DeepAnalysisReview {
       if (item.months == 1) recurring += item.paise;
     }
     if (await ledgerVersion(ledger) != version) return null;
-    final eligible = eligibleSpending(rows, exclusions);
-    eligible.removeWhere((_, amount) => amount < 5);
-    // Prism needs two alternatives with distinct cuts measured in paise.
-    final maximumCut = eligible.values.fold(0, (sum, n) => sum + n ~/ 5);
-    if (maximumCut < 2) return null;
+    final evidence = SavingsEvidence(start, rows, exclusions);
+    if (evidence.capacity < 2) {
+      onMissing?.call(evidence);
+      return null;
+    }
+    final eligible = Map.of(evidence.totals)
+      ..removeWhere((_, amount) => amount < 5);
     return DeepAnalysisReview._(
+      evidence,
       now,
       start,
       monthly,

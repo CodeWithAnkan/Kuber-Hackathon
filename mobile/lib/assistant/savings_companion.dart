@@ -9,87 +9,9 @@ import 'assistant_models.dart';
 import 'assistant_strings.dart';
 import 'assistant_transport.dart';
 import 'assistant_voice.dart';
-import 'savings_lesson.dart';
-import 'savings_challenge.dart';
-
-class SavingsCompanion extends StatelessWidget {
-  const SavingsCompanion({
-    super.key,
-    required this.language,
-    required this.transport,
-  });
-  final AssistantLanguage language;
-  final AssistantTransport transport;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = language;
-    Widget card(IconData icon, String title, String detail, Widget page) =>
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Glass(
-            padding: 0,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                FocusScope.of(context).unfocus();
-                Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => page));
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(icon),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l.tr(title),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(detail, style: caption),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right, color: silver),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Divider(height: 40),
-        Text(l.tr('companion'), style: heading),
-        Text(l.tr('smallSteps'), style: caption),
-        card(
-          Icons.ondemand_video,
-          'learnKuber',
-          "${l.tr('lessonHint')}\nEnglish · हिन्दी · বাংলা",
-          SavingsLesson(language: l),
-        ),
-        card(
-          Icons.headset_mic_outlined,
-          'talkKuber',
-          l.tr('coachHint'),
-          CoachScreen(language: l, transport: transport),
-        ),
-        card(
-          Icons.calendar_month_outlined,
-          'makePlan',
-          l.tr('planHint'),
-          SavingsChallengeScreen(language: l),
-        ),
-      ],
-    );
-  }
-}
+import 'ai_theme.dart';
+import 'ai_motion.dart';
+import 'assistant_widgets.dart' show elapsed;
 
 Future<bool> _permission() async {
   final session = DeviceVoiceSession();
@@ -120,7 +42,35 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
       ? AssistantLanguage.hindi
       : AssistantLanguage.english;
   final lines = <({String role, String text})>[];
-  Timer? timer;
+  Timer? timer, ticker;
+  final level = ValueNotifier<double>(0);
+  final transcriptScroll = ScrollController();
+  AssistantLanguage? sessionLanguage;
+  int seconds = 0;
+  String phase = 'activeCall';
+  bool muted = false, muting = false;
+  bool get active => status == 'activeCall';
+
+  Future<void> toggleMic() async {
+    if (!active || muting) return;
+    final id = generation;
+    setState(() => muting = true);
+    try {
+      final next = await channel
+          .invokeMethod<bool>('mute', !muted)
+          .timeout(const Duration(seconds: 3));
+      if (generation != id) return;
+      if (next == null || next == muted) return finish('error');
+      setState(() {
+        muted = next;
+        muting = false;
+        level.value = 0;
+      });
+    } catch (_) {
+      if (generation == id) finish('error');
+    }
+  }
+
   int generation = 0;
   String? status;
   bool get running => status == 'connecting' || status == 'activeCall';
@@ -134,23 +84,50 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
       if (!mounted || !running) return;
       switch (call.method) {
         case 'active':
+          if (active) return;
           timer?.cancel();
+          ticker = Timer.periodic(
+            const Duration(seconds: 1),
+            (t) => setState(() => seconds = t.tick),
+          );
           timer = Timer(const Duration(seconds: 90), () => finish('endedCall'));
           setState(() => status = 'activeCall');
+        case 'speaking':
+        case 'listening':
+          if (active)
+            setState(() {
+              phase = call.method == 'speaking' ? 'playing' : 'hearing';
+              level.value = 0;
+            });
+        case 'level':
+          if (!active || muted && phase != 'playing') return;
+          final value = int.tryParse(call.arguments.toString());
+          if (value != null && value >= 0 && value <= 100)
+            level.value = value / 100;
         case 'ended':
-          finish('endedCall');
+          finish(active ? 'endedCall' : 'coachConnect');
         case 'permission':
           finish('coachPermission');
+        case 'microphone':
+          finish('coachMic');
         case 'error':
-          finish(call.method);
+          finish('coachConnect');
         case 'bot':
         case 'user':
           final value = call.arguments;
           if (value is! String || value.length > 1200 || value.trim().isEmpty)
             return;
           setState(() {
+            if (call.method == 'user' && phase != 'playing') phase = 'wait';
+            if (call.method == 'bot' && phase == 'wait') phase = 'activeCall';
             if (lines.length >= 40) lines.removeAt(0);
             lines.add((role: call.method, text: value));
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && transcriptScroll.hasClients)
+              transcriptScroll.jumpTo(
+                transcriptScroll.position.maxScrollExtent,
+              );
           });
       }
     });
@@ -161,7 +138,13 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
     final id = ++generation;
     setState(() {
       status = 'working';
+      sessionLanguage = spoken;
       lines.clear();
+      phase = 'activeCall';
+      level.value = 0;
+      seconds = 0;
+      muted = false;
+      muting = false;
     });
     try {
       final allowed = await widget.permission();
@@ -178,22 +161,34 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
     } on AssistantFailure catch (e) {
       if (generation == id)
         finish(switch (e.code) {
-          FailureCode.quotaExhausted || FailureCode.rateLimited => 'quota',
+          FailureCode.authRequired || FailureCode.forbidden => 'coachAuth',
+          FailureCode.validation || FailureCode.tooLarge => 'coachInvalid',
+          FailureCode.rateLimited => 'busy',
+          FailureCode.quotaExhausted => 'quota',
+          FailureCode.timeout => 'timeout',
+          FailureCode.upstreamBadResponse => 'coachTicket',
           FailureCode.unavailable => 'noCoach',
           _ => 'error',
         });
     } catch (_) {
-      if (generation == id) finish('error');
+      if (generation == id)
+        finish(status == 'working' ? 'coachMic' : 'coachConnect');
     }
   }
 
-  void finish(String outcome) {
+  void stopSession() {
+    ticker?.cancel();
     generation++;
     timer?.cancel();
     if (running) {
       widget.transport.cancel();
       unawaited(channel.invokeMethod<void>('stop').catchError((Object _) {}));
     }
+  }
+
+  void finish(String? outcome) {
+    stopSession();
+    if (transcriptScroll.hasClients) transcriptScroll.jumpTo(0);
     setState(() => status = outcome);
   }
 
@@ -202,71 +197,163 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
     if (busy &&
         (state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached))
-      finish('endedCall');
+      finish(active ? 'endedCall' : null);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     channel.setMethodCallHandler(null);
-    generation++;
-    timer?.cancel();
-    if (running) {
-      widget.transport.cancel();
-      unawaited(channel.invokeMethod<void>('stop').catchError((Object _) {}));
-    }
+    stopSession();
+    level.dispose();
+    transcriptScroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l = widget.language;
-    return Scaffold(
-      appBar: AppBar(title: Text(l.tr('talkKuber'))),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(18),
+    final ended = status == 'endedCall';
+    final error = status != null && !ended && !busy;
+    final service = AiService.coach;
+    final label = active
+        ? (muted && phase == 'hearing' ? 'activeCall' : phase)
+        : status ?? 'readyAi';
+    return AiScaffold(
+      service,
+      l,
+      actions: [if (active || ended) AiBadge(l.digits(elapsed(seconds)))],
+      body: SingleChildScrollView(
+        key: ValueKey((active, ended)),
+        padding: aiInset,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Kuber Savings Coach', style: heading),
-            Text(l.tr('callConsent')),
-            Text('${l.tr('footer')} ${l.tr('retained')}', style: caption),
-            Wrap(
-              spacing: 10,
-              children: [
-                for (final lang in [
-                  AssistantLanguage.english,
-                  AssistantLanguage.hindi,
-                ])
-                  ChoiceChip(
-                    label: Text(lang.label),
-                    selected: spoken == lang,
-                    onSelected: busy
-                        ? null
-                        : (_) => setState(() => spoken = lang),
-                  ),
-              ],
-            ),
-            if (status != null)
-              Semantics(liveRegion: true, child: Text(l.tr(status!))),
-            if (!busy)
-              FilledButton.icon(
-                onPressed: start,
-                icon: const Icon(Icons.call),
-                label: Text(l.tr('startCall')),
-              ),
-            for (final line in lines)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Glass(
-                  padding: 14,
+            if (ended)
+              Reveal(
+                AiCard(
+                  tint: service.end,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        line.role == 'user' ? l.tr('you') : 'Kuber',
-                        style: caption,
+                      Icon(
+                        Icons.check_circle_outline,
+                        color: service.accent,
+                        size: 40,
                       ),
-                      Text(line.text),
+                      aiGap,
+                      Text(l.tr('endedCall'), style: aiTitle),
+                      Text(sessionLanguage!.label, style: caption),
+                    ],
+                  ),
+                ),
+              )
+            else ...[
+              if (active)
+                Center(child: AiBadge(spoken.label, color: service.end)),
+              const SizedBox(height: 20),
+              ValueListenableBuilder<double>(
+                valueListenable: level,
+                builder: (_, v, _) => TweenAnimationBuilder<double>(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 105),
+                  tween: Tween(end: v),
+                  builder: (_, n, _) => AiOrb(
+                    size: active
+                        ? (MediaQuery.sizeOf(context).height * .32).clamp(
+                            130,
+                            256,
+                          )
+                        : 246,
+                    level: n,
+                    still: error,
+                    icon: error
+                        ? Icons.wifi_off
+                        : muted && phase != 'playing'
+                        ? Icons.mic_off
+                        : phase == 'wait'
+                        ? Icons.more_horiz
+                        : null,
+                  ),
+                ),
+              ),
+            ],
+            if (!ended && !error)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  l.tr(label),
+                  textAlign: TextAlign.center,
+                  style: heading.copyWith(color: service.accent),
+                ),
+              ),
+            if (error) AiNotice(l.tr(status!), error: true),
+            aiGap,
+            if (!busy) ...[
+              Text(
+                l.tr('coachHint'),
+                style: aiLabel,
+                textAlign: TextAlign.center,
+              ),
+              aiGap,
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                children: [
+                  for (final lang in [
+                    AssistantLanguage.english,
+                    AssistantLanguage.hindi,
+                  ])
+                    ChoiceChip(
+                      label: Text(lang.label),
+                      selected: spoken == lang,
+                      onSelected: (_) => setState(() => spoken = lang),
+                    ),
+                ],
+              ),
+              aiGap,
+            ],
+            if (!active) AiNotice(l.tr('callConsent')),
+            if (!busy) ...[
+              aiGap,
+              Text('${l.tr('footer')} ${l.tr('retained')}', style: caption),
+            ],
+            if (lines.isNotEmpty)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: active
+                      ? MediaQuery.sizeOf(context).height * .22
+                      : double.infinity,
+                ),
+                child: SingleChildScrollView(
+                  controller: transcriptScroll,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, line) in lines.indexed)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Reveal(
+                            key: ValueKey((i, line)),
+                            AiCard(
+                              tint: line.role == 'user' ? null : service.end,
+                              padding: 14,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    line.role == 'user' ? l.tr('you') : 'Kuber',
+                                    style: caption.copyWith(
+                                      color: service.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(line.text),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -274,20 +361,26 @@ class _CoachScreenState extends State<CoachScreen> with WidgetsBindingObserver {
           ],
         ),
       ),
-      bottomNavigationBar: !busy
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: FilledButton.icon(
-                  onPressed: () => finish('endedCall'),
-                  icon: const Icon(Icons.call_end),
-                  label: Text(
-                    l.tr(status == 'activeCall' ? 'endCall' : 'cancel'),
-                  ),
-                ),
-              ),
+      bottom: Row(
+        children: [
+          if (active) ...[
+            IconButton.filledTonal(
+              tooltip: l.tr(muted ? 'unmuteMic' : 'muteMic'),
+              onPressed: muting ? null : toggleMic,
+              icon: Icon(muted ? Icons.mic_off : Icons.mic_none),
+              style: IconButton.styleFrom(minimumSize: const Size.square(50)),
             ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: AiAction(
+              l.tr(busy ? (active ? 'endCall' : 'cancel') : 'startCall'),
+              busy ? () => finish(active ? 'endedCall' : null) : start,
+              icon: busy ? Icons.call_end : Icons.mic_none,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

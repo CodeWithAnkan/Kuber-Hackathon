@@ -353,6 +353,7 @@ void main() {
         MaterialApp(
           theme: carbonTheme(),
           home: InsightsScreen(
+            analysis: true,
             ledger: ledger,
             language: l,
             transport: transport,
@@ -361,10 +362,9 @@ void main() {
           ),
         ),
       );
-      await tap(t, find.text(l.tr('save')));
-      await t.enterText(find.byType(TextField).at(1), '100');
-      await t.enterText(find.byType(TextField).at(2), '4');
-      await tap(t, find.text(l.member('deep')));
+      await t.enterText(find.byType(TextField).first, '100');
+      await t.enterText(find.byType(TextField).last, '4');
+      await tap(t, find.text(l.tr('reviewLabel')));
       expect(calls, isEmpty);
       await tap(t, find.textContaining('Allow once · Token Factory'));
       expect(calls, ['deep-analysis']);

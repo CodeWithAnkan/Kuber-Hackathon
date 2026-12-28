@@ -1,3 +1,6 @@
+import 'ai_theme.dart';
+import 'ai_motion.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,7 +44,12 @@ Leave actuals blank. Show total actual savings and remaining gap to target.
 }
 
 class SavingsChallengeScreen extends StatefulWidget {
-  const SavingsChallengeScreen({super.key, required this.language});
+  const SavingsChallengeScreen({
+    super.key,
+    required this.language,
+    this.suggestedGoal,
+  });
+  final int? suggestedGoal;
   final AssistantLanguage language;
   @override
   State<SavingsChallengeScreen> createState() => _SavingsChallengeScreenState();
@@ -49,7 +57,28 @@ class SavingsChallengeScreen extends StatefulWidget {
 
 class _SavingsChallengeScreenState extends State<SavingsChallengeScreen> {
   static const channel = MethodChannel('kuberai/documents');
-  final goal = TextEditingController(text: '500');
+  late final goal = TextEditingController(
+    text: widget.language.digits(widget.suggestedGoal == null ? '500' : ''),
+  );
+  static const choices = ['packLunch', 'delayBuy', 'skipFee'];
+  final actions = <String>{};
+  void previewChallenge() {
+    FocusScope.of(context).unfocus();
+    final challenge = SavingsChallenge.parse(goal.text);
+    setState(() {
+      invalid = challenge == null;
+      if (challenge == null) return;
+      // Structured edits keep the export free of merchant notes and arbitrary instructions.
+      final preferences = actions.map(AssistantLanguage.english.tr).join('; ');
+      preview = actions.isEmpty
+          ? challenge.markdown
+          : challenge.markdown.replaceFirst(
+              'Small optional changes to discretionary spending',
+              preferences,
+            );
+    });
+  }
+
   String? preview, notice;
   bool invalid = false, busy = false, saved = false;
 
@@ -78,110 +107,241 @@ class _SavingsChallengeScreenState extends State<SavingsChallengeScreen> {
   Widget build(BuildContext context) {
     final l = widget.language;
     final content = preview;
-    return Scaffold(
-      appBar: AppBar(title: Text(l.tr('makePlan'))),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l.tr('planHint'), style: heading),
-              const SizedBox(height: 8),
-              Text(l.tr('sampleGoal')),
-              const SizedBox(height: 18),
-              if (content == null) ...[
-                TextField(
-                  controller: goal,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+    final c = AiService.planner.accent;
+    return AiScaffold(
+      AiService.planner,
+      l,
+      busy: busy,
+      bottom: content == null
+          ? AiAction(
+              l.tr('previewBrief'),
+              previewChallenge,
+              icon: Icons.description_outlined,
+            )
+          : null,
+      body: SingleChildScrollView(
+        key: ValueKey(content != null),
+        padding: aiInset,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (content == null) ...[
+              Reveal(
+                AiCard(
+                  tint: c,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l.tr('planHint'),
+                              style: aiLabel.copyWith(color: c),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(Icons.savings_outlined, color: c, size: 30),
+                        ],
+                      ),
+                      aiGap,
+                      TextField(
+                        controller: goal,
+                        style: aiTitle,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: l.tr('value'),
+                          prefixText: '₹ ',
+                          errorMaxLines: 6,
+                          errorText: invalid ? l.tr('positive') : null,
+                        ),
+                        onChanged: (_) => setState(() => invalid = false),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(l.tr('sampleGoal'), style: caption),
+                      if (widget.suggestedGoal case final n?) ...[
+                        aiGap,
+                        Text(l.tr('goalTotal'), style: caption),
+                        Wrap(
+                          children: [
+                            ActionChip(
+                              label: Text(l.amount(n)),
+                              avatar: const Icon(Icons.add, size: 16),
+                              onPressed: () => setState(() {
+                                goal.text = l.digits(
+                                  '${n ~/ 100}.${(n % 100).toString().padLeft(2, '0')}',
+                                );
+                                invalid = false;
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                  decoration: InputDecoration(
-                    labelText: l.tr('goalTotal'),
-                    prefixText: '₹ ',
-                    errorMaxLines: 4,
-                    errorText: invalid ? l.tr('positive') : null,
+                ),
+              ),
+              aiGap,
+              Reveal(
+                order: 1,
+                AiCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(l.tr('optional'), style: aiLabel),
+                      const SizedBox(height: 6),
+                      for (final action in choices)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(l.tr(action)),
+                          value: actions.contains(action),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              actions.add(action);
+                            } else {
+                              actions.remove(action);
+                            }
+                          }),
+                        ),
+                    ],
                   ),
-                  onChanged: (_) => setState(() => invalid = false),
                 ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () {
-                    FocusScope.of(context).unfocus();
-                    final challenge = SavingsChallenge.parse(goal.text);
-                    setState(() {
-                      invalid = challenge == null;
-                      preview = challenge?.markdown;
-                    });
-                  },
-                  child: Text(l.tr('previewBrief')),
+              ),
+              aiGap,
+              Reveal(
+                order: 2,
+                AiCard(
+                  tint: c,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.shield_outlined, size: 19, color: c),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(l.tr('protectedCosts'), style: aiLabel),
+                          ),
+                        ],
+                      ),
+                      aiGap,
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 8,
+                        children: [
+                          for (final key in [
+                            'groceries',
+                            'housing',
+                            'health',
+                            'education',
+                            'transport',
+                            'loan',
+                          ])
+                            AiBadge(l.tr(key)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ] else ...[
-                Text(l.tr('previewBrief'), style: caption),
-                const Text(SavingsChallenge.fileName),
-                const SizedBox(height: 8),
-                Glass(padding: 14, child: Text(content)),
-                TextButton(
+              ),
+            ] else ...[
+              Reveal(
+                AiCard(
+                  tint: c,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.description_outlined, color: c),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              SavingsChallenge.fileName,
+                              style: aiLabel,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 26),
+                      Text(content, style: const TextStyle(height: 1.48)),
+                    ],
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        preview = null;
+                        saved = false;
+                        notice = null;
+                      }),
+                child: Text(l.tr('edit')),
+              ),
+              if (!saved)
+                AiAction(
+                  l.tr('approveExport'),
+                  busy
+                      ? null
+                      : () => perform(() async {
+                          final uri = await channel.invokeMethod<String>(
+                            'saveChallenge',
+                            content,
+                          );
+                          saved = uri != null;
+                          return saved ? 'ready' : null;
+                        }),
+                  icon: Icons.download_outlined,
+                ),
+              if (notice != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Center(
+                    child: AiBadge(
+                      l.tr(notice!),
+                      color: notice == 'error' ? Colors.orange : null,
+                    ),
+                  ),
+                ),
+              if (saved) ...[
+                aiGap,
+                Reveal(AiNotice('${l.tr('attachBrief')} ${l.tr('checkWorkbook')} ${l.tr('retained')}')),
+                aiGap,
+                const AiCard(
+                  child: Text(SavingsChallenge.prompt, style: caption),
+                ),
+                aiGap,
+                OutlinedButton.icon(
                   onPressed: busy
                       ? null
-                      : () => setState(() {
-                          preview = null;
-                          saved = false;
-                          notice = null;
+                      : () => perform(() async {
+                          await Clipboard.setData(
+                            const ClipboardData(text: SavingsChallenge.prompt),
+                          );
+                          return 'copied';
                         }),
-                  child: Text(l.tr('edit')),
+                  icon: const Icon(Icons.copy),
+                  label: Text(l.tr('copyCowork')),
                 ),
-                if (!saved)
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () => perform(() async {
-                            final uri = await channel.invokeMethod<String>(
-                              'saveChallenge',
-                              content,
-                            );
-                            saved = uri != null;
-                            return saved ? 'ready' : null;
-                          }),
-                    child: Text(l.tr('approveExport')),
-                  ),
-                if (busy)
-                  LinearProgressIndicator(semanticsLabel: l.tr('working')),
-                if (notice != null)
-                  Semantics(liveRegion: true, child: Text(l.tr(notice!))),
-                if (saved) ...[
-                  Text(l.tr('attachBrief')),
-                  Text(l.tr('retained'), style: caption),
-                  const SizedBox(height: 12),
-                  const Text(SavingsChallenge.prompt, style: caption),
-                  OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => perform(() async {
-                            await Clipboard.setData(
-                              const ClipboardData(
-                                text: SavingsChallenge.prompt,
-                              ),
-                            );
-                            return 'copied';
-                          }),
-                    icon: const Icon(Icons.copy),
-                    label: Text(l.tr('copyCowork')),
-                  ),
-                  FilledButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => perform(() async {
-                            await channel.invokeMethod<void>('openCowork');
-                            return null;
-                          }),
-                    icon: const Icon(Icons.open_in_new),
-                    label: Text(l.tr('openCowork')),
-                  ),
-                ],
+                aiGap,
+                AiAction(
+                  l.tr('openCowork'),
+                  busy
+                      ? null
+                      : () => perform(() async {
+                          await channel.invokeMethod<void>('openCowork');
+                          return null;
+                        }),
+                  icon: Icons.open_in_new,
+                ),
               ],
             ],
-          ),
+          ],
         ),
       ),
     );

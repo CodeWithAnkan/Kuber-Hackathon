@@ -1,6 +1,6 @@
 # Savings Companion
 
-Open Kuber AI → Financial Insights and scroll below Review. Watch the lesson, discuss a hypothetical goal, then export a seven-day challenge. Each action stands alone. Neither the voice transcript nor the ledger is used to generate the brief.
+From Personal Home, tap the bottom-left Kuber AI button. The redesigned launcher opens Learn with Kuber, Savings Coach and Savings Planner directly. The published v0.6.0 APK groups them under Financial Insights below Review. Watch the lesson, discuss a hypothetical goal, then export a seven-day challenge. Each action stands alone. Neither the voice transcript nor the ledger is used to generate the brief.
 
 ## Integration matrix
 
@@ -21,7 +21,7 @@ Verification as of 28 December 2026. The two Cowork executions used different in
 
 The workspace confirmation establishes how the skill was invoked. The workbook and bundle provide independent evidence of its inputs and output. The app still hands off the file externally. A run using a different goal attached from a phone was outside the bundled demo.
 
-## Talk to Kuber
+## Savings Coach (Talk to Kuber)
 
 The [Flutter SDK](https://docs.sarvam.ai/voice-agents/deploy/sdks/flutter) currently supports chat only. The Android implementation uses the [browser SDK](https://docs.sarvam.ai/voice-agents/deploy/sdks/web) inside an isolated local WebView with Flutter controls. Sarvam handles streaming and playback. The SDK's single bootstrap fetch consumes the signed response already obtained by Kuber. No Sarvam key or Kuber bearer enters the page.
 
@@ -76,7 +76,7 @@ Both original dubs interpreted “one fifty rupee delivery fee” as a ₹150 fe
 - Hindi `afade=t=out:st=12.51:d=0.02:enable='lt(t,12.91)',afade=t=in:st=12.93:d=0.015:enable='gt(t,12.86)'`
 - Bengali `afade=t=out:st=12.12:d=0.015:enable='lt(t,12.45)',afade=t=in:st=12.48:d=0.015:enable='gt(t,12.39)'`
 
-## Make my savings plan
+## Savings Planner (Make my savings plan)
 
 [Indus Cowork](https://www.sarvam.ai/products/indus-cowork) is an external handoff. The product page points to https://indus.sarvam.ai/indus and requires sign-in. The plan's three Cowork docs links redirected to the general documentation site. No direct Cowork API or Managed Agents substitute is used.
 
@@ -177,7 +177,7 @@ The updated local evidence archive is `build/savings-companion-evidence-2026-12-
 
 ### Physical Android verification
 
-**Recommended next step.** After approval for a new paid device test, use a physical Android phone and select Hindi in Talk to Kuber. Use synthetic examples only. Confirm the workspace retention settings first.
+**Recommended next step.** After approval for a new paid device test, use a physical Android phone and select Hindi in Savings Coach. Use synthetic examples only. Confirm the workspace retention settings first.
 
 1. Start after consent. Say “मैं अगले महीने 1,500 रुपये बचाना चाहता हूँ।” Confirm the microphone indicator appears and the transcript preserves ₹1,500.
 2. Listen through the phone speaker. Check that the reply is audible, intelligible and in Hindi. Discuss two deliveries, then ask whether the coach can read the ledger.

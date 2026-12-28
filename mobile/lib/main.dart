@@ -1,3 +1,5 @@
+import 'assistant/ai_launcher.dart';
+import 'assistant/ai_theme.dart';
 import 'assistant/assistant_strings.dart';
 import 'assistant/personal_language.dart';
 import 'assistant/assistant_preferences.dart';
@@ -738,11 +740,25 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
-  Future<void> _openAssistant(AssistantConfig config) async {
+  Future<void> _openAssistant(
+    AssistantConfig config,
+    BuildContext anchor,
+  ) async {
     if (busy || page != 0) return;
     setState(() => busy = true);
     try {
-      await openAssistant(context, config, personalLedger: widget.ledger);
+      final service = await showAiLauncher(anchor, context.personal);
+      if (!mounted || service == null) return;
+      if (service == AiService.voice) {
+        await enterManually(expense: true, fromSheet: false, recordFirst: true);
+      } else {
+        await openAssistant(
+          context,
+          config,
+          personalLedger: widget.ledger,
+          service: service,
+        );
+      }
       if (mounted) refresh();
     } finally {
       if (mounted) setState(() => busy = false);
@@ -931,10 +947,12 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                     if (_assistant != null) ...[
                       Padding(
                         padding: const EdgeInsets.only(left: 36),
-                        child: AssistantEntryButton(
-                          onPressed: busy
-                              ? null
-                              : () => _openAssistant(_assistant),
+                        child: Builder(
+                          builder: (anchor) => AssistantEntryButton(
+                            onPressed: busy
+                                ? null
+                                : () => _openAssistant(_assistant, anchor),
+                          ),
                         ),
                       ),
                       const Spacer(),

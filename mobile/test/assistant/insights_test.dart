@@ -189,6 +189,7 @@ void main() {
         find.byType(TextField).first,
         'Which bills are due?',
       );
+      await tester.pump();
       await press(tester, find.textContaining('Send · 105B'));
       expect(sent.single, {
         'question': 'Which bills are due?',
@@ -495,10 +496,8 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Review'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('· Prism'));
-      await tester.pumpAndSettle();
+      await press(tester, find.text('Review'));
+      await press(tester, find.textContaining('· Prism'));
       expect(sent, 1);
       expect(find.text(AssistantLanguage.english.tr('stale')), findsOneWidget);
       expect(find.textContaining('Discuss with AI'), findsNothing);
@@ -607,16 +606,12 @@ void main() {
         'Check my budget pilot@example.invalid',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Send · 105B'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Review'));
-      await tester.pumpAndSettle();
+      await press(tester, find.textContaining('Send · 105B'));
+      await press(tester, find.text('Review'));
       expect(paths, ['/api/v1/insights/intent']);
-      await tester.tap(find.textContaining('· Prism'));
-      await tester.pumpAndSettle();
+      await press(tester, find.textContaining('· Prism'));
       expect(paths, ['/api/v1/insights/intent', '/api/v1/insights/assess']);
-      await tester.tap(find.textContaining('Discuss with AI'));
-      await tester.pumpAndSettle();
+      await press(tester, find.textContaining('Discuss with AI'));
       expect(paths, [
         '/api/v1/insights/intent',
         '/api/v1/insights/assess',

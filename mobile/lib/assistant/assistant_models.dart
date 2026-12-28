@@ -356,7 +356,11 @@ final class DraftBatch {
     this.vendor,
     this.state = DraftState.editing,
     this.validationError,
-  }) : items = List.unmodifiable(items);
+    Map<String, DateTime> dates = const {},
+  }) : items = List.unmodifiable(items),
+       dates = Map.unmodifiable(dates);
+  final Map<String, DateTime> dates;
+  DateTime dateFor(DraftItem item) => dates[item.operationId] ?? date;
   final String id;
   final DateTime date;
   final List<DraftItem> items;
