@@ -2,6 +2,10 @@
 
 Use Node 22.20 or newer. From this directory run `npm ci`, `npm run typecheck`, `npm test` and `npm audit`. The test script compiles the TypeScript before running Node tests. Tests inject a synthetic upstream. Run the Dart fixture tests from the adjacent mobile directory.
 
+## Savings Companion
+
+For the optional Voice Agents session route and developer-only Content Studio job, see [Savings Companion](../docs/hackathon/savings-companion.md). The existing model key is used for dubbing. The Voice Agents SDK uses its own credential.
+
 ## Translation and languages
 
 The authenticated `POST /api/v1/translate` route pins [Mayura v1](https://docs.sarvam.ai/api-reference/text/translate-text) and uses an eight-second timeout. Send `{"text":"How do I budget?","source":"en-IN","target":"ta-IN"}`. The reply includes `text`, `target` and `requestId`. Never send financial JSON, IDs or numeric values. Explicit language pairs use English on one side. Automatic source detection uses `auto`. The [language schema](src/schemas.ts) lists the eleven supported target codes. Translation shares device and global quotas and defaults to 100 daily attempts across the gateway. The [Bulbul catalog](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices) distinguishes Odia speaker IDs from the language code.
@@ -76,7 +80,7 @@ New-Item -ItemType Directory -Force build/phone-test
 Copy-Item build/app/outputs/flutter-apk/app-release.apk build/phone-test/app-local.apk
 ```
 
-From the root, `node proxy/phone-test.mjs serve` enables route and session checks with provider calls disabled. `node --env-file=proxy/.env proxy/phone-test.mjs live` enables real Sarvam calls for the phone test. Live mode uses a separate in-memory allowance of 24 total attempts and smaller operation caps. The allowance resets on restart. Calls are billed at the provider. Use the application key only on the local gateway.
+From the root, `node proxy/phone-test.mjs serve` enables route and session checks with provider calls disabled. `node --env-file=proxy/.env proxy/phone-test.mjs live` enables real Sarvam calls for the phone test. Live mode respects the local daily device, global and operation caps. The global cap defaults to 24 attempts if omitted. All operations share that cap. The runner keeps usage in memory and loses it on restart. Calls are billed at the provider. Use the application key only on the local gateway.
 
 With `adb reverse tcp:8443 tcp:8443`, the phone's loopback connection reaches the PC. The test entry point trusts this gateway's certificate. If the certificate expires, move the old TLS directory aside and rerun preparation and the APK build. Use the usual Kuber AI opt-in to obtain a session.
 

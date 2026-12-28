@@ -1,7 +1,7 @@
 name: kuberai_mobile
 description: Offline bills and expense ledger for Kuber.
 publish_to: none
-version: 0.5.1+14
+version: 0.6.0+15
 environment:
   sdk: '>=3.13.0 <4.0.0'
 dependencies:
@@ -14,6 +14,7 @@ dependencies:
   shared_preferences: ^2.5.5
   record: ^6.1.2
   just_audio: ^0.10.5
+  video_player: 2.14.0
   drift: ^2.28.0
   material_ui: any
   path_provider: ^2.1.5
@@ -35,4 +36,5 @@ flutter:
         - asset: assets/fonts/geist/Geist-Variable.ttf
   assets:
     - assets/splash-mark.png
+    - assets/lesson/
     - assets/fonts/geist/OFL.txt

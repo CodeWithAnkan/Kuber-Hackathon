@@ -79,6 +79,22 @@ function Read-KuberManifest([string]$Path) {
     return $result
 }
 
+function Assert-KuberReleaseIndex($Latest, $Index, $Manifest) {
+    Assert-KuberManifest $Manifest
+    $tag = "v$($Manifest.versionName)"
+    $matching = @($Index | Where-Object { $_.tag_name -ceq $tag })
+    if ($Latest.tag_name -cne $tag -or !$Latest.id -or $matching.Count -ne 1 -or
+        $matching[0].id -ne $Latest.id) { throw 'Release index and latest tag disagree.' }
+    foreach ($item in @($Latest, $matching[0])) {
+        $files = @($item.assets | Where-Object { $_.name -ceq 'kuber-signed.apk' })
+        if ($item.draft -ne $false -or $item.prerelease -ne $false -or $files.Count -ne 1 -or
+            $files[0].browser_download_url -cne $Manifest.apkUrl -or
+            $files[0].digest -cne "sha256:$($Manifest.sha256)") {
+            throw 'Public release identity or APK digest mismatch.'
+        }
+    }
+}
+
 function Get-KuberPrevious([string]$Directory) {
     # Only a successful public API response with no stable releases means first release.
     # A missing manifest, network failure, rate limit or private repository must fail closed.

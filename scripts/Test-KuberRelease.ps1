@@ -44,6 +44,15 @@ Assert-KuberReject { Assert-KuberArtifact $badging @($signer,$signer) $new $hash
 Assert-KuberReject { Assert-KuberArtifact $badging $signer $original $hash } 'APK version mismatch'
 Assert-KuberReject { Assert-KuberArtifact $badging.Replace('.hackathon','') $signer $new $hash } 'wrong package'
 
+$entry = @{id=123; tag_name='v1.2.3'; draft=$false; prerelease=$false
+    assets=@(@{name='kuber-signed.apk'; browser_download_url=$previous.apkUrl; digest="sha256:$hash"})}
+Assert-KuberReleaseIndex $entry @($entry) $previous
+$script:checks++
+Assert-KuberReject { Assert-KuberReleaseIndex $entry @() $previous } 'missing release index entry'
+Assert-KuberReject { Assert-KuberReleaseIndex $entry @($entry,$entry) $previous } 'duplicate tag'
+$entry.assets[0].digest = "sha256:$('b' * 64)"
+Assert-KuberReject { Assert-KuberReleaseIndex $entry @($entry) $previous } 'published digest'
+
 $testDir = Join-Path $root ('build\release-check-' + [guid]::NewGuid())
 $null = [IO.Directory]::CreateDirectory($testDir)
 function Get-KuberPublicAsset([string]$Url, [string]$Destination) {

@@ -76,6 +76,14 @@ zero state
 *.md
 !README.md
 !/docs/hackathon/day-2.md
+!/docs/cowork/kuber-savings-challenge/SKILL.md
+!/docs/cowork/kuber-savings-challenge.md
+!/docs/hackathon/savings-companion.md
+
+# Local Cowork outputs and Kotlin build state
+/*.xlsx
+/mobile/android/.kotlin/
+/mobile/android/kuber-hackathon-release.sha256
 
 # Proxy configuration and build
 !/proxy/.env.example

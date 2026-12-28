@@ -16,6 +16,8 @@ import 'package:kuberai_mobile/assistant/deep_analysis.dart';
 
 class _Fake implements AssistantTransport {
   @override
+  Future<CoachTicket> coach() => throw UnimplementedError();
+  @override
   String get documentKey => 'test';
   @override
   Future<Map<String, dynamic>> uploadDocument(Uint8List bytes, String mime) =>

@@ -40,6 +40,7 @@ test("bounded defaults, explicit disable, missing global and invalid settings", 
 test("one device cap across operations and separate aggregate cap", () => {
   const limits = new Limits(
     {
+      coach: 0,
       chat: 5,
       transcribe: 5,
       speak: 5,
@@ -140,6 +141,7 @@ test("two concurrent requests, token window, global daily cap and rollover", () 
   let time = 0;
   const limits = new Limits(
     {
+      coach: 0,
       chat: 1,
       transcribe: 2,
       speak: 1,

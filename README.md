@@ -10,9 +10,9 @@
 
 <p align="center">
   <a href="https://www.sarvam.ai/year-end-hackathon"><img src="https://img.shields.io/badge/Sarvam%20AI%20Year--End%20Hackathon-Save%20More%20Money-6945b8" alt="Sarvam AI Year-End Hackathon"/></a>
-  <img src="https://img.shields.io/badge/Android-v0.5.1-3DDC84" alt="Android v0.5.1"/>
+  <img src="https://img.shields.io/badge/Android-v0.6.0-3DDC84" alt="Android v0.6.0"/>
   <img src="https://img.shields.io/badge/Languages-11-orange" alt="11 languages"/>
-  <img src="https://img.shields.io/badge/Sarvam%20AI-8%20integrations-5B42B9" alt="Eight Sarvam integrations in source"/>
+  <img src="https://img.shields.io/badge/Sarvam%20AI-11%20integrations-5B42B9" alt="Eleven Sarvam integrations in source"/>
 </p>
 
 > **Tracking tells you where your money went. Kuber helps you decide what to do next.**
@@ -22,9 +22,9 @@ Kuber turns everyday financial records into practical, understandable actions. A
 Built for the **Save More Money** track of the [Sarvam AI Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
 <p align="center">
-  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.5.1/kuber-signed.apk"><strong>⬇ Download Kuber for Android</strong></a>
+  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.6.0/kuber-signed.apk"><strong>⬇ Download Kuber for Android</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.5.1">Release notes</a>
+  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.6.0">Release notes</a>
   &nbsp;·&nbsp;
   <a href="https://kuber-assistant-gateway.onrender.com/healthz">Gateway status</a>
 </p>
@@ -74,10 +74,24 @@ Kuber supports **English and ten Indian languages** across its multilingual assi
 
 ### 4. Review a receipt or compare savings strategies
 
-The current source adds two workflows under **Personal AI → Financial Insights**. Both require the matching gateway and enabled quotas. The download above points to the earlier v0.5.1 release.
+Open **Personal AI → Financial Insights** to review a receipt or compare savings strategies. Both features require a connection and available gateway quota.
 
 - **Smart document capture** lets you review a camera photo, a gallery image or the first page of a PDF before upload. Check the extracted fields and confidence warnings, choose expense or bill, then edit and confirm. Only the reviewed total enters the ledger. Refunds and transfers flagged during review are blocked.
 - **Potential savings → Deep financial analysis** uses your target and duration to compare two monthly spending cuts. Review the eligible category totals before sharing. Kuber checks both strategies against the local ledger and shows projected savings and any shortfall. You can separately approve a Prism assessment and a 105B explanation.
+
+### Savings Companion in Kuber 0.6.0
+
+Open **Kuber AI → Financial Insights** and scroll below Review. These actions have no access to ledger entries.
+
+- **Learn with Kuber** plays a 24-second example offline in [English](mobile/assets/lesson/en-IN.mp4), [Hindi](mobile/assets/lesson/hi-IN.mp4) or [Bengali](mobile/assets/lesson/bn-IN.mp4). Both translated tracks came from one Sarvam Content Studio job. We corrected the spoken fee in each dub to match ₹50 × 3 = ₹150.
+- **Talk to Kuber** completed a live three-turn English conversation through the gateway and bundled Web SDK with synthetic speech. Version 3 discussed a ₹1,500 goal and confirmed it could not read the ledger. A live Hindi call, microphone capture, speaker playback and session cleanup and recovery on a physical Android phone remain to be checked. The gateway disables new sessions by default.
+- **Make my savings plan** previews a seven-day challenge. Approve the Markdown export, save it, copy the prompt and open Indus Cowork externally. Kuber leaves attachment and submission to you. A direct Cowork run produced a sample workbook. A separate run invoked the published `kuber-savings-challenge` skill with its bundled ₹500 demo brief and produced an editable tracker. For a different goal, check which brief Cowork uses before relying on the result.
+
+See the [integration matrix and evidence](docs/hackathon/savings-companion.md#integration-matrix), [tracker audit](docs/hackathon/savings-companion.md#tracker-audit) and [Cowork skill](docs/cowork/kuber-savings-challenge/SKILL.md).
+
+| Gateway route | Purpose |
+|---|---|
+| `POST /api/v1/coach` | Request a short-lived Voice Agents connection for the configured coach in Kuber 0.6.0 |
 
 ## Repository Architecture
 
@@ -195,7 +209,7 @@ flowchart TD
     ATOMIC --> RECEIPT["Show saved confirmation"]
 ```
 
-## Eight Sarvam AI integrations
+## Sarvam integrations
 
 | Sarvam product | Role in Kuber |
 |---|---|
@@ -207,6 +221,9 @@ flowchart TD
 | **Sarvam Dictate** | Converts a voice recording into structured, editable expense or bill drafts. |
 | **Document AI** | Extracts receipt and invoice details for review before saving. |
 | **Token Factory** | Runs a server-selected specialist model to propose two savings strategies. |
+| **Voice Agents** | Runs the savings coach through a signed Web SDK session. |
+| **Content Studio** | Supplies the Hindi and Bengali dubs bundled with the app. |
+| **Indus Cowork** | Creates an editable tracker in an external workspace after user approval. |
 
 ### Eleven supported languages
 
@@ -251,7 +268,7 @@ The mobile app owns the ledger, financial tools, validation and confirmation flo
 
 ## Try Kuber
 
-1. Download and install the [Kuber v0.5.1 Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.5.1/kuber-signed.apk).
+1. Download and install the [Kuber v0.6.0 Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.6.0/kuber-signed.apk).
 2. Add a few sample expenses, a monthly budget and (optionally) an outstanding bill.
 3. Open Kuber AI from Personal Home and review the consent information before activating AI.
 4. Try **Financial Insights** with a budget or category question.
@@ -275,18 +292,18 @@ Use synthetic data for demonstrations. Do not enter real account credentials or 
 
 ## Verification
 
-Local checks for the current source used synthetic data.
+The release passed the following local checks with synthetic data. Provider responses were simulated during this regression.
 
 | Check | Result |
 |---|---:|
-| Flutter regression tests | **393 passed** |
-| Gateway automated tests | **102 passed** |
+| Flutter regression tests | **403 passed** |
+| Gateway automated tests | **111 passed** |
 | Flutter static analysis | Passed |
 | TypeScript typecheck and gateway build | Passed |
 | Multilingual narrow-screen checks | **11/11 passed** |
-| Published Android baseline | `0.5.1+14` |
+| Android release | `0.6.0+15` |
 
-Live checks through the local gateway covered four synthetic documents and three savings scenarios. The app blocked a refund and an internal transfer. Prism and 105B responses passed automated checks across eleven languages. Physical Android verification of the new workflows, native-speaker review and verification on the deployed gateway remain pending.
+Earlier live checks through the local gateway covered four synthetic documents and three savings scenarios. The app blocked a refund and an internal transfer. Prism and 105B responses passed automated checks across eleven languages. Physical Android verification of the new workflows, native-speaker review and verification on the deployed gateway remain pending.
 
 ## Project evaluation
 
@@ -295,7 +312,7 @@ Kuber is designed to demonstrate the five dimensions of the hackathon judging ru
 | Judging dimension | What Kuber demonstrates |
 |---|---|
 | **Does it work?** | A usable end-to-end flow: financial question → reviewed context → AI guidance, and voice recording → editable drafts → confirmed local save. |
-| **Sarvam depth** | Eight Sarvam products cover chat, transcription, speech, translation, assessment, voice entry, document extraction and savings analysis. |
+| **Sarvam depth** | Eleven integrations cover chat, transcription, speech, translation, assessment, voice entry, document extraction, savings analysis, live coaching, dubbed lessons and the external Cowork handoff. |
 | **Usefulness** | Practical budgeting, savings planning, category insights, bill awareness and faster expense logging for everyday users. |
 | **Originality** | A local-first financial assistant combining deterministic money calculations, multilingual AI and consent-based voice-to-ledger workflows. |
 | **Polish** | A focused Android experience, eleven-language support, editable drafts, clear consent and reproducible verification evidence. |
@@ -343,7 +360,7 @@ Configure the required environment variables using [`proxy/.env.example`](proxy/
 
 - **Track:** Save More Money — [Sarvam AI Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon)
 - **Repository:** [CodeWithAnkan/Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon)
-- **Android release:** [v0.5.1](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.5.1)
+- **Android release:** [v0.6.0](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.6.0)
 - **Update manifest:** [latest.json](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/latest.json)
 - **Gateway health:** [kuber-assistant-gateway](https://kuber-assistant-gateway.onrender.com/healthz)
 

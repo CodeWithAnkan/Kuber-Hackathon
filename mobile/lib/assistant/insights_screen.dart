@@ -12,6 +12,7 @@ import 'assistant_strings.dart';
 import 'assistant_tools.dart';
 import 'assistant_transport.dart';
 import 'insights.dart';
+import 'savings_companion.dart';
 import 'deep_analysis.dart';
 import 'document_screen.dart';
 import 'member_words.dart';
@@ -718,6 +719,8 @@ class _InsightsScreenState extends State<InsightsScreen>
                     !questionError &&
                     (snapshot != null || topic != InsightTopic.category))
                   message(error!),
+                if (snapshot == null && !busy)
+                  SavingsCompanion(language: l, transport: widget.transport),
               ],
             ),
           ),
