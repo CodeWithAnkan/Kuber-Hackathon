@@ -597,6 +597,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text(lang.tr('confirm')).hitTestable(), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.edit_outlined));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text(lang.tr('value')),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(lang.tr('cancel')));
+        await tester.pumpAndSettle();
+        expect(c.exchanges.single.content.draft!.state, DraftState.editing);
         expect(tester.takeException(), isNull);
       }
     }

@@ -1,6 +1,6 @@
 import '../ledger.dart';
 import 'assistant_config.dart';
-import 'assistant_intent.dart' show yesterday;
+import 'purchase_calendar.dart';
 import 'assistant_models.dart';
 import 'assistant_strings.dart';
 import 'assistant_tools.dart';
@@ -23,14 +23,6 @@ const _weekdays = [
   'sunday',
 ];
 
-final _today = RegExp(
-  r'\btoday\b|आज|আজ|இன்று|ఈరోజు|ఈ రోజు|నేడు|આજે|ಇಂದು|ഇന്ന്|ਅੱਜ|ଆଜି',
-  caseSensitive: false,
-);
-final _tomorrow = RegExp(
-  r'\btomorrow\b|আগামীকাল|நாளை|రేపు|उद्या|આવતીકાલ|ನಾಳೆ|നാളെ|ଆସନ୍ତାକାଲି',
-  caseSensitive: false,
-);
 final _amount = RegExp(
   r'^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$',
 );
@@ -119,8 +111,10 @@ final class VoiceProposal {
       caseSensitive: false,
     ).hasMatch(spoken))
       throw unclear;
-    final datePattern = RegExp(r'\b\d{1,4}[-/]\d{1,2}[-/]\d{1,4}\b');
-    final withoutDates = spoken.replaceAll(datePattern, ' ');
+    if (unsupportedPurchase.hasMatch(spoken) ||
+        unsupportedPurchase.hasMatch(raw))
+      throw unclear;
+    final withoutDates = purchaseCalendar(spoken, local).moneyText;
     if (RegExp(r'[−-]\s*₹?\s*\d').hasMatch(withoutDates)) throw unclear;
     final numbers = RegExp(r'[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?');
     List<int?> amounts(String source) =>
@@ -129,15 +123,12 @@ final class VoiceProposal {
     if (digits.length != rows.length) throw unclear;
     // A one-to-one numeric transcript gives independent evidence. Corrections
     // can contain extra values in the raw speech, so use the finished order.
-    final original = amounts(asciiDigits(raw).replaceAll(datePattern, ' '));
+    final original = amounts(purchaseCalendar(raw, local).moneyText);
     if (original.length == digits.length &&
         original.every((v) => v != null) &&
         original.indexed.any((e) => e.$2 != digits[e.$1]))
       throw unclear;
-    final parts = withoutDates
-        .split(RegExp(r'[।\n;]|[.,](?!\d)'))
-        .where(numbers.hasMatch)
-        .toList();
+    final parts = purchaseParts(spoken, local);
     for (final (index, row) in rows.indexed) {
       if (row is! Map ||
           row.length != 5 ||
@@ -157,7 +148,7 @@ final class VoiceProposal {
           (category is! String || !assistantCategories.contains(category)))
         throw bad;
       final dayText = row['date'];
-      var when = _resolveDate(dayText, local, expense);
+      DateTime? when;
       // Only use sentence boundaries if every segment has exactly one price.
       // Never copy a vendor or a relative date from another segment.
       final part = rows.length == 1
@@ -165,20 +156,44 @@ final class VoiceProposal {
           : parts.length == rows.length
           ? parts[index]
           : null;
-      if (part != null) {
-        if (seller != null &&
-            !part.toLowerCase().contains(seller.toLowerCase()))
-          seller = null;
-        if (dayText != null &&
-            (_today.hasMatch(part) && dayText != 'today' ||
-                _tomorrow.hasMatch(part) && dayText != 'tomorrow' ||
+      final evidence = part == null ? null : purchaseCalendar(part, local);
+      final hasCalendar = evidence != null && evidence.moneyText != part;
+      if (hasCalendar) {
+        // Model years are not evidence. Bind the date to this price's clause.
+        when = evidence.date;
+      } else {
+        when = _resolveDate(dayText, local, expense);
+        if (part != null &&
+            dayText != null &&
+            (todayWords.hasMatch(part) && dayText != 'today' ||
+                tomorrowWords.hasMatch(part) && dayText != 'tomorrow' ||
                 expense &&
                     yesterday.hasMatch(part) &&
                     dayText != 'yesterday')) {
           if (rows.length == 1) throw unclear;
           when = null;
+        } else if (expense &&
+            evidence != null &&
+            evidence.mentioned &&
+            dayText != null) {
+          when = evidence.date;
+        } else if (expense &&
+            dayText is String &&
+            RegExp(r'^\d{4}-').hasMatch(dayText)) {
+          when = null;
         }
       }
+      if (expense && when != null && when.isAfter(local)) throw unclear;
+      final sharedSeller =
+          seller != null &&
+          rows.every((r) => r is Map && r['merchant'] == seller) &&
+          spoken.toLowerCase().startsWith(seller.toLowerCase()) &&
+          !RegExp(r'[;।\n]|[.,](?!\d)').hasMatch(spoken);
+      if (part != null &&
+          !sharedSeller &&
+          seller != null &&
+          !part.toLowerCase().contains(seller.toLowerCase()))
+        seller = null;
       final value = row['amount'];
       if (value == null) throw unclear;
       if (value is! String || value.length > 20) throw bad;

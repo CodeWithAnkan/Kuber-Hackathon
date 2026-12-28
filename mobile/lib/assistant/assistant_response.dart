@@ -190,6 +190,7 @@ class ReplyContent {
           for (final i in d.items)
             {
               'id': i.operationId,
+              if (d.dates.isNotEmpty) 'date': day(d.dateFor(i)),
               'label': i.description,
               'category': i.category,
               'amount': i.amountPaise,
@@ -221,6 +222,11 @@ class ReplyContent {
                     note: '',
                   ),
               ],
+              dates: {
+                for (final i in d['items'])
+                  if (i['date'] != null)
+                    i['id'] as String: DateTime.parse(i['date']),
+              },
               vendor: d['vendor'],
               state: DraftState.values.byName(d['state']),
             ),
@@ -255,11 +261,20 @@ String spoken(String text, AssistantLanguage lang) {
 extension DraftReview on DraftBatch {
   DraftBatch revise({
     DateTime? when,
+    String? itemId,
     List<DraftItem>? rows,
     DraftState? status,
   }) => DraftBatch(
     id,
-    when ?? date,
+    itemId == null ? when ?? date : date,
+    dates: {
+      for (final i in rows ?? items)
+        if (itemId == i.operationId && when != null)
+          i.operationId: when
+        else if ((itemId != null || when == null) &&
+            dates.containsKey(i.operationId))
+          i.operationId: dateFor(i),
+    },
     rows ?? items,
     state: status ?? state,
     vendor: vendor,
@@ -268,7 +283,10 @@ extension DraftReview on DraftBatch {
   void validate(DateTime now) {
     if (items.isEmpty ||
         items.length > 10 ||
-        day(date).compareTo(day(now)) > 0 ||
+        items.any(
+          (i) =>
+              dateFor(i).year < 1900 || day(dateFor(i)).compareTo(day(now)) > 0,
+        ) ||
         items.map((i) => i.operationId).toSet().length != items.length)
       throw const FormatException();
     for (final i in items) {
@@ -300,7 +318,7 @@ extension DraftReview on DraftBatch {
       if (row.read<String>('description') != i.description.trim() ||
           row.read<int>('paise') != i.amountPaise ||
           row.readNullable<String>('vendor') != vendor ||
-          row.read<String>('spent_on') != day(date) ||
+          row.read<String>('spent_on') != day(dateFor(i)) ||
           row.read<String>('tags') != jsonEncode(normalizeTags([i.category])))
         throw StateError('Conflicting expense');
     }
@@ -312,20 +330,20 @@ extension DraftReview on DraftBatch {
   Future<void> commit(Ledger ledger) => ledger.transaction(() async {
     validate(DateTime.now());
     if (await persisted(ledger)) return;
-    await ledger.spendItems(
-      [
-        for (final i in items)
-          (
+    await ledger.spendPurchases([
+      for (final i in items)
+        (
+          date: dateFor(i),
+          vendor: vendor,
+          item: (
             description: i.description,
             paise: i.amountPaise,
             tags: [i.category],
             note: i.note,
             operationId: i.operationId,
           ),
-      ],
-      date,
-      vendor: vendor,
-    );
+        ),
+    ]);
     if (!await persisted(ledger)) throw StateError('Missing expense');
   });
 }

@@ -50,6 +50,7 @@ class _Fake implements AssistantTransport {
     Assessment result,
     String language, {
     String? question,
+    List<DiscussionTurn> history = const [],
   }) async => 'Review optional expenses.';
   @override
   Future<String> translate(String text, String source, String target) async =>

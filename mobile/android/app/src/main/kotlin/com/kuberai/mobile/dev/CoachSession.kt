@@ -20,6 +20,19 @@ class CoachSession(private val activity: Activity, messenger: BinaryMessenger) {
                 when (call.method) {
                     "start" -> start(JSONObject(call.arguments as Map<*, *>))
                     "stop" -> stop()
+                    "mute" -> {
+                        val page = browser
+                        val muted = call.arguments as? Boolean
+                        if (page == null || muted == null) {
+                            result.error("coach", "Call inactive", null)
+                        } else {
+                            page.evaluateJavascript("window.setCoachMuted?.($muted)") { value ->
+                                if (browser === page && value == muted.toString()) result.success(muted)
+                                else result.error("coach", "Microphone control unavailable", null)
+                            }
+                        }
+                        return@setMethodCallHandler
+                    }
                     else -> return@setMethodCallHandler result.notImplemented()
                 }
                 result.success(null)
@@ -80,8 +93,15 @@ class CoachSession(private val activity: Activity, messenger: BinaryMessenger) {
         val view = browser ?: return
         browser = null
         view.removeJavascriptInterface("Kuber")
-        view.evaluateJavascript("window.stopCoach?.()", null)
-        (view.parent as? ViewGroup)?.removeView(view)
-        view.destroy()
+        // Give the SDK a chance to close its socket and input track first.
+        var disposed = false
+        fun release() {
+            if (disposed) return
+            disposed = true
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        view.postDelayed({ release() }, 500)
+        view.evaluateJavascript("window.stopCoach?.()", { view.post { release() } })
     }
 }

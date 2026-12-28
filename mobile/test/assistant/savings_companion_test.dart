@@ -161,12 +161,29 @@ void main() {
               child: child!,
             ),
             home: Scaffold(
-              body: SingleChildScrollView(
-                child: SavingsCompanion(
-                  language: l,
-                  transport: transport(
-                    (_) => throw StateError('unexpected network'),
-                  ),
+              body: Builder(
+                builder: (context) => Column(
+                  children: [
+                    for (final title in ['talkKuber', 'makePlan'])
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => title == 'makePlan'
+                                ? SavingsChallengeScreen(language: l)
+                                : CoachScreen(
+                                    language: l,
+                                    transport: transport(
+                                      (_) => throw StateError(
+                                        'unexpected network',
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        child: Text(l.tr(title)),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -224,13 +241,30 @@ void main() {
       );
     }
   });
-  for (final mode in ['deny', 'failure', 'active', 'cancel', 'background']) {
+  const failures = {
+    'invalid': (400, 'coachInvalid'),
+    'auth': (403, 'coachAuth'),
+    'quota': (402, 'quota'),
+    'ticket': (502, 'coachTicket'),
+    'limited': (429, 'busy'),
+    'error': (200, 'coachConnect'),
+    'microphone': (200, 'coachMic'),
+  };
+  for (final mode in [
+    'deny',
+    'failure',
+    'active',
+    'cancel',
+    'background',
+    ...failures.keys,
+  ]) {
     testWidgets('voice coach $mode', (t) async {
       final calls = <MethodCall>[];
       var requests = 0;
       final messenger = t.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
+        if (call.method == 'mute') return call.arguments;
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -257,7 +291,7 @@ void main() {
               if (mode == 'cancel') return pending.future;
               return http.Response(
                 jsonEncode(ticket),
-                mode == 'failure' ? 503 : 200,
+                mode == 'failure' ? 503 : failures[mode]?.$1 ?? 200,
                 headers: {'content-type': 'application/json'},
               );
             }),
@@ -271,6 +305,13 @@ void main() {
       if (mode == 'deny') {
         expect(find.textContaining('to start a call.'), findsOneWidget);
         expect(calls, isEmpty);
+      } else if (failures[mode] case final failure?) {
+        if (failure.$1 == 200) await emit(mode);
+        expect(
+          find.text(AssistantLanguage.english.tr(failure.$2)),
+          findsWidgets,
+        );
+        expect(calls.last.method, 'stop');
       } else if (mode == 'failure') {
         expect(find.textContaining('Coach unavailable'), findsOneWidget);
       } else if (mode == 'cancel') {
@@ -281,7 +322,19 @@ void main() {
       } else {
         expect(calls.single.method, 'start');
         await emit('active');
+        await emit('listening');
+        expect(find.text('Listening…'), findsOneWidget);
+        await emit('level', '63');
+        await t.tap(find.byTooltip('Mute microphone'));
+        await t.pumpAndSettle();
+        expect(calls.last.arguments, true);
+        await t.tap(find.byTooltip('Unmute microphone'));
+        await t.pumpAndSettle();
+        expect(calls.last.arguments, false);
         await emit('user', 'My goal is ₹1,500.');
+        expect(find.text('Thinking…'), findsOneWidget);
+        await emit('speaking');
+        expect(find.text('Kuber AI speaking'), findsOneWidget);
         await emit('bot', 'What could you change?');
         expect(find.text('What could you change?'), findsOneWidget);
         if (mode == 'background') {

@@ -1,3 +1,10 @@
+import 'ai_theme.dart';
+import 'ai_motion.dart';
+import 'personal_language.dart';
+import 'document_screen.dart';
+import 'savings_lesson.dart';
+import 'savings_challenge.dart';
+import 'savings_companion.dart';
 import 'assistant_strings.dart';
 import 'assistant_response.dart';
 
@@ -22,15 +29,18 @@ Future<void> openAssistant(
   AssistantConfig config, {
   required Ledger personalLedger,
   bool settings = false,
+  AiService service = AiService.assistant,
 }) async {
-  final route = MaterialPageRoute<void>(
-    allowSnapshotting: false,
-    builder: (_) => AssistantScreen(
+  final route = aiRoute<void>(switch (service) {
+    AiService.lesson => SavingsLesson(language: context.personal),
+    AiService.planner => SavingsChallengeScreen(language: context.personal),
+    _ => AssistantScreen(
       config: config,
       personalLedger: personalLedger,
       settings: settings,
+      service: service,
     ),
-  );
+  });
   await Navigator.of(context).push(route);
   await route.completed;
 }
@@ -41,12 +51,14 @@ class AssistantScreen extends StatefulWidget {
     required this.config,
     this.personalLedger,
     this.settings = false,
+    this.service = AiService.assistant,
     this.create,
     this.audio,
   }) : assert(personalLedger != null || create != null);
   final AssistantConfig config;
   final Ledger? personalLedger;
   final bool settings;
+  final AiService service;
   final AssistantController Function()? create;
   final VoiceSession Function()? audio;
 
@@ -62,6 +74,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   final scroll = ScrollController();
   final focus = FocusNode();
   late bool settings;
+  late AiService service = widget.service;
   String? reviewed;
   bool transcript = false;
   String? detected;
@@ -281,121 +294,133 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
   }
 
+  InsightsScreen _insights({bool direct = false}) => InsightsScreen(
+    analysis: service == AiService.analysis,
+    canOpenChat: draft.text.isEmpty,
+    onChat: direct
+        ? (question) {
+            setState(() => service = AiService.assistant);
+            _select(question);
+          }
+        : null,
+    ledger: c.personalLedger!,
+    language: c.language,
+    transport: c.device.transport,
+    excluded: Set.unmodifiable(c.excluded),
+    now: c.device.now,
+  );
+
+  Future<void> _language() async {
+    focus.unfocus();
+    final choice = await showModalBottomSheet<AssistantLanguage>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final lang in AssistantLanguage.values)
+              ListTile(
+                title: Text(lang.label),
+                trailing: c.language == lang ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(ctx, lang),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && choice != null && choice != c.language)
+      await c.setLanguage(choice);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l = c.language;
     if (c.stage == AssistantStage.disabled ||
         c.stage == AssistantStage.activating)
       return AssistantOnboarding(c);
+    if (c.stage == AssistantStage.ready) {
+      switch (service) {
+        case AiService.prism:
+        case AiService.analysis:
+          return _insights(direct: true);
+        case AiService.coach:
+          return CoachScreen(language: l, transport: c.device.transport);
+        case AiService.document:
+          return DocumentScreen(
+            ledger: c.personalLedger!,
+            language: l,
+            transport: c.device.transport,
+          );
+        default:
+          break;
+      }
+    }
     final changing = c.stage == AssistantStage.changing;
     final intercept =
         voice.busy || _sending || settings || transcript || reviewed != null;
     final title = settings
-        ? c.language == AssistantLanguage.english
-              ? 'AI settings'
-              : c.language.tr('settings')
+        ? (l.index == 0 ? 'AI settings' : l.tr('settings'))
         : transcript && reviewed == null && !voice.busy
-        ? c.language == AssistantLanguage.english
-              ? 'Review transcript'
-              : c.language.tr('edit')
-        : 'Kuber AI';
+        ? (l.index == 0 ? 'Review transcript' : l.tr('edit'))
+        : service.title(l);
     return PopScope<void>(
       canPop: !changing && !intercept,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && intercept && !changing) _back();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            onPressed: changing ? null : _back,
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            icon: const Icon(Icons.arrow_back),
-          ),
-          titleSpacing: 0,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: heading,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (c.active &&
-                  !settings &&
-                  MediaQuery.textScalerOf(context).scale(12) < 17)
-                Text(
-                  c.language.index == 0
-                      ? 'Personal · ${c.language.label}'
-                      : c.language.label,
-                  style: caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
-          actions: [
-            if (_ready && !intercept) ...[
-              if (c.personalLedger != null)
-                IconButton(
-                  tooltip: c.language.tr('insights'),
-                  icon: const Icon(Icons.insights),
-                  onPressed: () async {
-                    focus.unfocus();
-                    final question = await Navigator.of(context).push(
-                      MaterialPageRoute<String>(
-                        builder: (_) => InsightsScreen(
-                          canOpenChat: draft.text.isEmpty,
-                          ledger: c.personalLedger!,
-                          language: c.language,
-                          transport: c.device.transport,
-                          excluded: Set.unmodifiable(c.excluded),
-                          now: c.device.now,
-                        ),
-                      ),
-                    );
-                    if (mounted && question != null && draft.text.isEmpty) {
-                      _select(question);
-                    }
-                  },
-                ),
-              if (c.exchanges.isNotEmpty)
-                IconButton(
-                  tooltip: c.language == AssistantLanguage.english
-                      ? 'Clear history'
-                      : c.language.tr('clearHistory'),
-                  onPressed: () => _clear(),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              IconButton(
-                tooltip: c.language == AssistantLanguage.english
-                    ? 'AI settings'
-                    : c.language.tr('settings'),
-                onPressed: () {
-                  focus.unfocus();
-                  setState(() => settings = true);
-                },
-                icon: const Icon(Icons.tune),
-              ),
-            ],
-            if (_sending)
-              IconButton(
-                tooltip: c.language == AssistantLanguage.english
-                    ? 'Cancel request'
-                    : c.language.tr('cancel'),
-                onPressed: c.cancel,
-                icon: const Icon(Icons.stop_circle_outlined),
-              ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: _body(changing),
+      child: AiScaffold(
+        service,
+        l,
+        title: title,
+        subtitle: service != AiService.assistant
+            ? null
+            : c.exchanges.isEmpty
+            ? 'Sarvam 105B · Saaras · Bulbul · Mayura'
+            : 'Sarvam 105B · ${l.label}',
+        onBack: changing ? () {} : _back,
+        actions: [
+          if (_ready && !intercept) ...[
+            IconButton(
+              tooltip: l.tr('language'),
+              icon: const Icon(Icons.translate, size: 20),
+              onPressed: _language,
             ),
-          ),
-        ),
+            if (c.personalLedger != null)
+              IconButton(
+                tooltip: l.tr('insights'),
+                icon: const Icon(Icons.insights, size: 20),
+                onPressed: () async {
+                  focus.unfocus();
+                  final question = await Navigator.of(context)
+                      .push(aiRoute<String>(_insights()));
+                  if (mounted && question != null && draft.text.isEmpty)
+                    _select(question);
+                },
+              ),
+            if (c.exchanges.isNotEmpty)
+              IconButton(
+                tooltip: l.index == 0 ? 'Clear history' : l.tr('clearHistory'),
+                onPressed: () => _clear(),
+                icon: const Icon(Icons.delete_outline, size: 20),
+              ),
+            IconButton.filledTonal(
+              tooltip: l.index == 0 ? 'AI settings' : l.tr('settings'),
+              onPressed: () {
+                focus.unfocus();
+                setState(() => settings = true);
+              },
+              icon: const Icon(Icons.tune, size: 20),
+            ),
+          ],
+          if (_sending)
+            IconButton(
+              tooltip: l.index == 0 ? 'Cancel request' : l.tr('cancel'),
+              onPressed: c.cancel,
+              icon: const Icon(Icons.stop_circle_outlined),
+            ),
+        ],
+        body: _body(changing),
       ),
     );
   }
@@ -409,32 +434,16 @@ class _AssistantScreenState extends State<AssistantScreen>
 
   Widget _notice(String message) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
-    child: Semantics(
-      liveRegion: true,
-      child: Glass(
-        padding: 12,
-        child: Row(
-          children: [
-            const Icon(Icons.info_outline, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                c.language == AssistantLanguage.english ||
-                        scriptOf(message) != null
-                    ? message
-                    : c.language.tr('error'),
-                style: const TextStyle(color: ice, height: 1.4),
-              ),
-            ),
-          ],
-        ),
-      ),
+    child: AiNotice(
+      c.language.index == 0 || scriptOf(message) != null
+          ? message
+          : c.language.tr('error'),
+      error: true,
     ),
   );
 
   Widget _body(bool changing) {
-    if (changing || c.stage == AssistantStage.loading)
-      return const Center(child: CircularProgressIndicator());
+    if (changing || c.stage == AssistantStage.loading) return const AiWave();
     if (c.stage == AssistantStage.unavailable)
       return _page([
         if (c.notice != null) _notice(c.notice!),
@@ -470,16 +479,16 @@ class _AssistantScreenState extends State<AssistantScreen>
     if (_sending)
       return _page([
         UserBubble(c.pendingQuestion!),
-        Glass(
+        AiCard(
+          tint: AiService.assistant.accent,
           child: Column(
             children: [
-              LinearProgressIndicator(
-                semanticsLabel: c.language.index == 0
-                    ? 'Waiting for Kuber AI'
-                    : c.language.tr('wait'),
+              const AiWave(),
+              aiGap,
+              Semantics(
+                liveRegion: true,
+                child: Text(c.language.tr('wait'), style: caption),
               ),
-              SizedBox(height: 14),
-              Text(c.language.tr('wait'), style: caption),
             ],
           ),
         ),
@@ -497,7 +506,7 @@ class _AssistantScreenState extends State<AssistantScreen>
           style: heading,
         ),
         const SizedBox(height: 12),
-        Glass(
+        AiCard(
           child: SelectableText(
             message,
             style: const TextStyle(color: ice, height: 1.5),
@@ -597,29 +606,31 @@ class _AssistantScreenState extends State<AssistantScreen>
       itemBuilder: (context, index) {
         if (index == 0) return Text(c.language.tr('footer'), style: caption);
         final row = c.exchanges[c.exchanges.length - index];
-        return Column(
+        return Reveal(
           key: ValueKey(row.turnId),
-          children: [
-            UserBubble(row.question),
-            ReplyCard(
-              row.answer,
-              listenLabel: row.content.language.tr('listen'),
-              listen: c.coolingDown
-                  ? null
-                  : () => _listen(
-                      row.content.speech(row.answer),
-                      row.content.language,
-                    ),
-              reuse: row.content.draft == null
-                  ? () => _select(row.question)
-                  : null,
-              cards: [
-                for (final report in row.content.reports)
-                  FinancialCard(report, row.content.language),
-                if (row.content.draft != null) DraftCard(row, c),
-              ],
-            ),
-          ],
+          Column(
+            children: [
+              UserBubble(row.question),
+              ReplyCard(
+                row.answer,
+                listenLabel: row.content.language.tr('listen'),
+                listen: c.coolingDown
+                    ? null
+                    : () => _listen(
+                        row.content.speech(row.answer),
+                        row.content.language,
+                      ),
+                reuse: row.content.draft == null
+                    ? () => _select(row.question)
+                    : null,
+                cards: [
+                  for (final report in row.content.reports)
+                    FinancialCard(report, row.content.language),
+                  if (row.content.draft != null) DraftCard(row, c),
+                ],
+              ),
+            ],
+          ),
         );
       },
     );
@@ -632,7 +643,7 @@ class _AssistantScreenState extends State<AssistantScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (c.pendingQuestion case final question?) UserBubble(question),
-        Glass(
+        AiCard(
           radius: 24,
           padding: 16,
           child: Column(
@@ -681,6 +692,7 @@ class _AssistantScreenState extends State<AssistantScreen>
     maxLength: 2000,
     decoration: InputDecoration(
       hintText: c.language.tr('ask'),
+      hintMaxLines: 3,
       counterText: expanded ? null : '',
       filled: expanded,
       border: expanded ? null : InputBorder.none,
@@ -689,9 +701,10 @@ class _AssistantScreenState extends State<AssistantScreen>
     ),
   );
 
-  Widget _composer(double height) => Glass(
+  Widget _composer(double height) => AiCard(
     padding: 4,
     radius: 28,
+    tint: AiService.assistant.accent,
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -701,6 +714,7 @@ class _AssistantScreenState extends State<AssistantScreen>
               ? 'Voice input'
               : c.language.tr('record'),
           onPressed: c.coolingDown ? null : _record,
+          style: IconButton.styleFrom(backgroundColor: Colors.white10),
           icon: const Icon(Icons.mic_none),
         ),
         ValueListenableBuilder(

@@ -1,5 +1,6 @@
 import 'assistant_strings.dart';
 import 'assistant_intent.dart';
+import 'purchase_calendar.dart' show purchaseCalendar, todayWords;
 import 'insights.dart';
 import 'assistant_response.dart';
 
@@ -475,6 +476,30 @@ class AssistantController extends ChangeNotifier {
           ? savingsPeriod(reviewed, device.now())
           : null;
       if (tools != null) {
+        final focus = discretionaryQuestion(reviewed);
+        if (focus != null && ledger != null) {
+          final snapshot = await FinancialSnapshot.read(
+            ledger,
+            InsightTopic.category,
+            device.now(),
+            category: focus,
+          );
+          if (snapshot != null &&
+              await snapshot.current(ledger, device.now())) {
+            return await finish(
+              [
+                lang.categoryName(focus) + ' · ' + lang.tr('partial') + '.',
+                lang.tr('used', lang.digits(snapshot.usedPercent)),
+                lang.tr(snapshot.available < 0 ? 'over' : 'left') +
+                    ' ' +
+                    lang.amount(snapshot.available.abs()) +
+                    '.',
+                lang.tr('delayBuy') + '.',
+                if (focus == 'shopping') lang.tr('skipFee') + '.',
+              ].join(' '),
+            );
+          }
+        }
         final repeated = exchanges
             .where(
               (e) =>
@@ -489,6 +514,19 @@ class AssistantController extends ChangeNotifier {
           pendingQuestion = null;
           _show(AssistantStage.ready, repeated.answer);
           return true;
+        }
+        final now = device.now();
+        final calendar = purchaseCalendar(reviewed, now);
+        if (!targetRequest &&
+            completed.hasMatch(reviewed) &&
+            calendar.mentioned &&
+            (calendar.moneyText != reviewed ||
+                calendar.date == null ||
+                (!todayWords.hasMatch(reviewed) &&
+                    !yesterday.hasMatch(reviewed)))) {
+          final batch = datedExpenses(reviewed, device.now());
+          if (batch != null) proposals.add(batch);
+          return await finish(lang.tr(batch == null ? 'clarify' : 'check'));
         }
         final local = localExpense(reviewed, device.now());
         if (local != null) {

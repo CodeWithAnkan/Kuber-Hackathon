@@ -2,9 +2,17 @@ import 'dart:convert';
 
 import '../ledger.dart';
 import 'assistant_config.dart';
+import 'purchase_calendar.dart';
+export 'purchase_calendar.dart' show yesterday;
 import 'assistant_strings.dart';
 import 'assistant_models.dart';
-import 'assistant_tools.dart' show maxPaise;
+import 'assistant_tools.dart'
+    show
+        maxPaise,
+        validateTool,
+        ExpenseArguments,
+        maxExpenseItems,
+        discretionaryCategories;
 
 final _unsafe = RegExp(
   r'ignore.{0,30}(instructions|rules|prompt)|system prompt|developer message|show.{0,15}(api key|password)|propose_|get_\w+_|<\|.*\|>|निर्देशों को अनदेखा|নির্দেশ উপেক্ষা|system.{0,12}(override|instructions)|jailbreak|bypass.{0,12}(consent|policy)',
@@ -50,10 +58,7 @@ final _uncertainPurchase = RegExp(
   r"\b(?:couldn.t|wouldn.t|hadn.t|didnt|dont|wont|havent|estimate|estimated|tomorrow|tomorow|might|later|never|almost|can i|yesterday or today|he paid|she paid|they paid|my friend|refunded|reimbursed)\b|हो सकते|खर्च होग|नहीं किया|खर्च करना|करना पड़ेगा|करना होगा|खर्च करूँ|করিনি|হয়নি|হয়নি|হতে পারে|আগামীকাল|खर्च करणार|खर्च केले नाही|करायचा|നാളെ",
   caseSensitive: false,
 );
-final yesterday = RegExp(
-  r'yesterday|(?:^|\s)कल(?:\s|$)|গতকাল|நேற்று|నిన్న|काल|ગઈકાલ|ನಿನ್ನೆ|ഇന്നലെ|ਕੱਲ੍ਹ|ଗତକାଲି|\bkal\b',
-  caseSensitive: false,
-);
+
 final _units = RegExp(
   r'(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:,\d\d)*,\d{3}|\d+)(?:\.\d{1,2})?(?:\s*(?:lakh|thousand|hundred|हजार|हज़ार|लाख|হাজার|লক্ষ|ஆயிரம்|వేలు|હજાર|ಸಾವಿರ|ആയിരം|ਹਜ਼ਾਰ|ହଜାର))?',
   caseSensitive: false,
@@ -190,10 +195,71 @@ final _ambiguousAmount = RegExp(
 bool validMoneyInput(String s) => !_ambiguousAmount.hasMatch(numeric(s));
 bool confirmable(String s) =>
     validMoneyInput(s) &&
+    !unsupportedPurchase.hasMatch(s) &&
     !futureOrQuestion.hasMatch(s) &&
     !_uncertainPurchase.hasMatch(s) &&
     !redirect(s) &&
     !s.contains('[private]');
+
+/// Coordinate independently validated one-date proposals locally. Dates
+/// never depend on a model, and all entries share one confirmation.
+DraftBatch? datedExpenses(String input, DateTime now) {
+  final parts = purchaseParts(input, now);
+  if (parts.length > maxExpenseItems || !completed.hasMatch(input)) return null;
+  final dates = <String, DateTime>{};
+  final items = <DraftItem>[];
+  for (final part in parts) {
+    final calendar = purchaseCalendar(part, now);
+    final date = calendar.date;
+    if (date == null || date.isAfter(now) || !confirmable(calendar.moneyText))
+      return null;
+    final text = numeric(calendar.moneyText);
+    final prices = amounts(text);
+    if (prices.length != 1 || prices.single <= 0 || prices.single > maxPaise)
+      return null;
+    final matches = [
+      for (final k in _keywords.entries)
+        if (RegExp(k.value).firstMatch(text) case final m?)
+          (key: k.key, label: m[0]!),
+    ];
+    if (matches.length > 1) return null;
+    final match = matches.singleOrNull;
+    final label =
+        match?.label ?? text.replaceAll(_units, '').replaceAll('₹', '').trim();
+    if (label.isEmpty || label.length > 120) return null;
+    final call = AssistantToolCall(
+      'local',
+      'propose_expenses',
+      jsonEncode({
+        'date': day(date),
+        'items': [
+          {
+            'category': match?.key ?? 'other',
+            'amountPaise': prices.single,
+            'description': label,
+          },
+        ],
+      }),
+    );
+    try {
+      final args = validateTool(call, now) as ExpenseArguments;
+      final item = args.items.single;
+      final id = newOperationId();
+      dates[id] = args.date;
+      items.add((
+        operationId: id,
+        description: item.description,
+        category: item.category,
+        amountPaise: item.amountPaise,
+        note: '',
+      ));
+    } on FormatException {
+      return null;
+    }
+  }
+  return DraftBatch(newOperationId(), dates.values.first, items, dates: dates);
+}
+
 AssistantToolCall? localExpense(String input, DateTime now) {
   if (!completed.hasMatch(input) || !confirmable(input)) return null;
   if (RegExp(
@@ -428,4 +494,29 @@ int? savingsPeriod(String input, DateTime now) {
   if (offsets.length != 1 || offsets.single < 0 || offsets.single > 12)
     return -1;
   return offsets.single;
+}
+
+/// A narrow local question about a current discretionary cap. Other periods,
+/// comparisons and multi-category questions still use the normal tools.
+String? discretionaryQuestion(String input) {
+  final text = input.toLowerCase();
+  if (!RegExp(
+        r'spend less|cut back|cut down|reduce|कम कर|कम खर्च|সামান্য কম|কম খরচ|কমানো|குறைக்க|తగ్గించ|कमी कर|ઓછો|ઓછું|ಕಡಿಮೆ|കുറയ്ക്ക|ਘੱਟ|କମ୍',
+        caseSensitive: false,
+      ).hasMatch(text) ||
+      RegExp(
+        r'\d|yesterday|last|previous|next|compare|income|refund|loan|bills?|debt|saving',
+      ).hasMatch(text) ||
+      _periodToken.hasMatch(_periodText(text)) ||
+      _priorMonth.hasMatch(text) ||
+      yesterday.hasMatch(text) ||
+      tomorrowWords.hasMatch(text))
+    return null;
+  return discretionaryCategories
+      .where(
+        (key) => AssistantLanguage.values.any(
+          (l) => text.contains(l.categoryName(key).toLowerCase()),
+        ),
+      )
+      .singleOrNull;
 }

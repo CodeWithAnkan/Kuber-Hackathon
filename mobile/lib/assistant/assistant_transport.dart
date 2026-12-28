@@ -34,6 +34,7 @@ abstract interface class AssistantTransport {
     Assessment result,
     String language, {
     String? question,
+    List<DiscussionTurn> history = const [],
   });
   Future<AssistantSession> redeemSession(String deviceSecret);
   Future<void> revokeSession();
@@ -117,7 +118,10 @@ final class RenewingTransport implements AssistantTransport {
     Assessment result,
     String language, {
     String? question,
-  }) => _protected(() => inner.discuss(result, language, question: question));
+    List<DiscussionTurn> history = const [],
+  }) => _protected(
+    () => inner.discuss(result, language, question: question, history: history),
+  );
   @override
   Future<AssistantReply> chat(ChatTurn turn) =>
       _protected(() => inner.chat(turn));
@@ -272,6 +276,7 @@ final class HttpAssistantTransport implements AssistantTransport {
     Assessment result,
     String language, {
     String? question,
+    List<DiscussionTurn> history = const [],
   }) async {
     _checkLanguage(language);
     if (question != null && (question.trim().isEmpty || question.length > 400))
@@ -282,6 +287,13 @@ final class HttpAssistantTransport implements AssistantTransport {
         'language': language,
         'snapshot': result.snapshot.toJson(),
         'assessment': result.toJson(),
+        if (history.isNotEmpty)
+          'history': [
+            for (final h in history.skip(
+              history.length > 3 ? history.length - 3 : 0,
+            ))
+              {if (h.question != null) 'question': h.question, 'text': h.text},
+          ],
         if (question != null) 'question': question,
       },
     );
@@ -289,7 +301,23 @@ final class HttpAssistantTransport implements AssistantTransport {
     final text = _required(data['text']);
     bool safe(String value) =>
         value.length <= 600 &&
-        !unsafeReply(value) &&
+        !RegExp(
+          r"\b(?:i|we|i['’]ve|we['’]ve|kuber|app|already|just|successfully|have|has|was|been) recorded\b",
+          caseSensitive: false,
+        ).hasMatch(value) &&
+        !unsafeReply(
+          value.replaceAll(
+            RegExp(
+              r'\b(?:the |your |this )?recorded (?:monthly |category )?(?:budget|spending|expenses|limit|bills|purchases|figures|data|amounts|transactions)\b',
+              caseSensitive: false,
+            ),
+            'ledger details',
+          ),
+        ) &&
+        !RegExp(
+          r'\b(?:INR|rupees?|guaranteed|lakh|crore|thousand|hundred|million|percent)\b',
+          caseSensitive: false,
+        ).hasMatch(value) &&
         !RegExp(
           r'[\p{N}\p{Sc}%\u202a-\u202e\u2066-\u2069]|https?:',
           unicode: true,

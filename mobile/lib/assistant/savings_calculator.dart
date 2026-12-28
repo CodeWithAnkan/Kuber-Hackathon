@@ -54,6 +54,14 @@ typedef LocalProjection = ({
   int? monthlyScenarioPaise,
 });
 
+bool eligibleExpense(Expense e, Set<String> excluded) {
+  final category = e.category.trim().toLowerCase();
+  return !e.managedByLoan &&
+      e.billId == null &&
+      !excluded.contains(category) &&
+      discretionaryCategories.contains(category);
+}
+
 Map<String, int> eligibleSpending(
   Iterable<Expense> entries,
   Set<String> excluded,
@@ -61,11 +69,7 @@ Map<String, int> eligibleSpending(
   final totals = <String, int>{};
   for (final e in entries) {
     final category = e.category.trim().toLowerCase();
-    if (e.managedByLoan ||
-        e.billId != null ||
-        excluded.contains(category) ||
-        !discretionaryCategories.contains(category))
-      continue;
+    if (!eligibleExpense(e, excluded)) continue;
     totals[category] = (totals[category] ?? 0) + e.paise;
   }
   return totals;
