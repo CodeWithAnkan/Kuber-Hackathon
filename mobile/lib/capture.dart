@@ -833,7 +833,7 @@ class _BillEditorState extends State<BillEditor> with WidgetsBindingObserver {
                       ),
                     if (voiceReview != null) ...[
                       Text(
-                        context.personal.tr('reviewLabel') + ' · Dictate',
+                        context.personal.tr('reviewLabel') + ' · Sarvam Dictate',
                         style: heading,
                       ),
                       Text(voiceReview!),

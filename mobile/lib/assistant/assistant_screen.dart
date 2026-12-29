@@ -23,6 +23,8 @@ import 'assistant_onboarding.dart';
 import 'assistant_settings.dart';
 import 'assistant_voice.dart';
 import 'assistant_widgets.dart';
+import 'sarvam_models.dart';
+import 'voice_dialog.dart';
 
 Future<void> openAssistant(
   BuildContext context,
@@ -202,40 +204,25 @@ class _AssistantScreenState extends State<AssistantScreen>
     }
   }
 
-  Future<void> _record() async {
+  Future<void> _audio(AssistantLanguage lang, {String? clip}) async {
+    if (!_ready || c.coolingDown) return;
     focus.unfocus();
-    if (!await _confirm(
-          c.language == AssistantLanguage.english
-              ? 'Use voice input?'
-              : c.language.tr('record') + '?',
-          c.language != AssistantLanguage.english ? c.language.tr('mic') : 'Stop or reach 25 seconds to send this clip to Sarvam Saaras for transcription. Cancel to discard it. Avoid names, account numbers and contact details. A new transcript replaces the current draft. You review it before sending to chat.',
-          c.language.tr('record'),
-        ) ||
-        !mounted ||
-        !_ready)
-      return;
-    await voice.record();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AssistantAudioDialog(voice, lang, clip: clip),
+    );
   }
 
+  Future<void> _record() => _audio(c.language);
+
   Future<void> _listen(String text, AssistantLanguage lang) async {
-    focus.unfocus();
     final buffer = StringBuffer();
     for (final character in text.characters) {
       if (buffer.length + character.length > 1000) break;
       buffer.write(character);
     }
-    final clip = buffer.toString();
-    if (!await _confirm(
-          '${lang.tr('listen')} · ${lang.label}?',
-          lang != AssistantLanguage.english
-              ? lang.tr('speak') + '\n\n' + clip
-              : 'Bulbul v4 Flash uses this ${clip == text ? 'reply' : 'excerpt'} for speech. It may include financial details.\n\n$clip',
-          lang != AssistantLanguage.english ? lang.tr('listen') : 'Play',
-        ) ||
-        !mounted ||
-        !_ready)
-      return;
-    await voice.listen(clip, code: lang.code);
+    if (buffer.isNotEmpty) await _audio(lang, clip: buffer.toString());
   }
 
   void _select(String prompt) {
@@ -315,12 +302,26 @@ class _AssistantScreenState extends State<AssistantScreen>
     final choice = await showModalBottomSheet<AssistantLanguage>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xff191b1b),
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
           children: [
+            Text(c.language.tr('language'), style: heading),
+            const SizedBox(height: 14),
+            MayuraNote(c.language),
+            const Divider(height: 26, color: edge),
             for (final lang in AssistantLanguage.values)
               ListTile(
+                selected: c.language == lang,
+                selectedColor: sage,
+                selectedTileColor: const Color(0xff20342d),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 title: Text(lang.label),
                 trailing: c.language == lang ? const Icon(Icons.check) : null,
                 onTap: () => Navigator.pop(ctx, lang),
@@ -375,8 +376,8 @@ class _AssistantScreenState extends State<AssistantScreen>
         title: title,
         subtitle: service != AiService.assistant
             ? null
-            : c.exchanges.isEmpty
-            ? 'Sarvam 105B · Saaras · Bulbul · Mayura'
+            : transcript && reviewed == null
+            ? 'Saaras v4 · ${l.tr('speechToText')}'
             : 'Sarvam 105B · ${l.label}',
         onBack: changing ? () {} : _back,
         actions: [
@@ -456,7 +457,6 @@ class _AssistantScreenState extends State<AssistantScreen>
           ),
         ),
       ]);
-    if (voice.busy) return VoicePanel(voice);
     if (settings)
       return _page([
         if (c.notice != null) _notice(c.notice!),
@@ -487,7 +487,12 @@ class _AssistantScreenState extends State<AssistantScreen>
               aiGap,
               Semantics(
                 liveRegion: true,
-                child: Text(c.language.tr('wait'), style: caption),
+                child: Text(
+                  c.translating
+                      ? 'Mayura v1 · ${c.language.tr('translating')}'
+                      : c.language.tr('wait'),
+                  style: caption.copyWith(color: c.translating ? gold : silver),
+                ),
               ),
             ],
           ),

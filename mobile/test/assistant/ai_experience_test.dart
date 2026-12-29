@@ -119,14 +119,14 @@ void main() {
     for (final service in [AiService.voice, AiService.planner]) {
       await t.tap(find.byTooltip('Kuber AI'));
       await t.pumpAndSettle();
-      final item = find.text(service.product);
+      final item = find.text(service.product).last;
       await t.ensureVisible(item);
       await t.pumpAndSettle();
       await t.tap(item);
       await t.pumpAndSettle();
       expect(find.byType(AssistantScreen), findsNothing);
       if (service == AiService.voice) {
-        expect(find.textContaining('Sarvam Dictate'), findsOneWidget);
+        expect(find.widgetWithText(Dialog, 'Sarvam Dictate'), findsOneWidget);
         await t.tap(find.text('Cancel'));
       } else {
         expect(find.byType(SavingsChallengeScreen), findsOneWidget);

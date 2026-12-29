@@ -22,8 +22,10 @@ void main() {
   late Ledger ledger;
   late AssistantController c;
   late TestStore store;
+  bool screenOwnsController = false;
   late List<Map> sent;
   final translations = <Map>[];
+  Completer<void>? waitForTranslation;
   var translation = 'How can I reduce my expenses?';
   var answer = 'Reviewed.';
   late List<AssistantToolCall> calls;
@@ -69,6 +71,7 @@ void main() {
           if (request.url.path.endsWith('/translate')) {
             final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
             translations.add(body);
+            if (waitForTranslation != null) await waitForTranslation!.future;
             return json({
               'requestId': 'hint',
               'target': body['target'],
@@ -118,6 +121,7 @@ void main() {
       tags: ['dining'],
     );
     translations.clear();
+    waitForTranslation = null;
     translation = 'How can I reduce my expenses?';
     answer = 'Reviewed.';
     sent = [];
@@ -128,6 +132,45 @@ void main() {
     await c.enable(consentGranted: true);
   }
 
+  testWidgets(
+    'Mayura activity follows a real translation and clears on cancellation',
+    (t) async {
+      await setup();
+      screenOwnsController = true;
+      calls = [];
+      await t.pumpWidget(
+        MaterialApp(
+          theme: carbonTheme(),
+          home: AssistantScreen(config: c.config, create: () => c),
+        ),
+      );
+      await t.pumpAndSettle();
+      final status = find.text('Mayura v1 · Translating…');
+      expect(status, findsNothing);
+      await t.tap(find.byTooltip('Reply language'));
+      await t.pumpAndSettle();
+      expect(find.text('Mayura v1 · Translation'), findsOneWidget);
+      expect(status, findsNothing);
+      expect(translations, isEmpty);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      waitForTranslation = Completer<void>();
+      await t.enterText(find.byType(TextField), 'Bachat kaise badhaun?');
+      await t.pump();
+      await t.tap(find.byTooltip('Send'));
+      await t.pumpAndSettle();
+      expect(translations, hasLength(1));
+      expect(status, findsOneWidget);
+      await t.tap(find.byTooltip('Cancel request'));
+      await t.pumpAndSettle();
+      expect(status, findsNothing);
+      waitForTranslation!.complete();
+      await t.pumpAndSettle();
+      expect(sent, isEmpty);
+      expect(c.translating, isFalse);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   test('Romanized advice can use a safe optional hint while retaining the question', () async {
     await setup();
     calls = [];
@@ -282,7 +325,6 @@ void main() {
       expect(translations, isEmpty);
     });
   }
-  bool screenOwnsController = false;
   tearDown(() async {
     if (!screenOwnsController) c.dispose();
     screenOwnsController = false;

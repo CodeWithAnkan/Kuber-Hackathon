@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://www.sarvam.ai/year-end-hackathon"><img src="https://img.shields.io/badge/Sarvam%20AI%20Year--End%20Hackathon-Save%20More%20Money-6945b8" alt="Sarvam AI Year-End Hackathon"/></a>
-  <img src="https://img.shields.io/badge/Android-v0.7.0-3DDC84" alt="Android v0.7.0"/>
+  <img src="https://img.shields.io/badge/Android-v0.7.1-3DDC84" alt="Android v0.7.1"/>
   <img src="https://img.shields.io/badge/Languages-11-orange" alt="11 languages"/>
   <img src="https://img.shields.io/badge/Sarvam%20AI-11%20integrations-5B42B9" alt="Eleven Sarvam integrations in source"/>
 </p>
@@ -22,20 +22,24 @@ Kuber turns everyday financial records into practical, understandable actions. A
 Built for the **Save More Money** track of the [Sarvam AI Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
 <p align="center">
-  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.7.0/kuber-signed.apk"><strong>⬇ Download Kuber for Android</strong></a>
+  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/kuber-signed.apk"><strong>⬇ Download the latest published Android APK</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.7.0">Release notes</a>
+  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest">Release notes</a>
   &nbsp;·&nbsp;
   <a href="https://kuber-assistant-gateway.onrender.com/healthz">Gateway status</a>
 </p>
 
 ---
 
-## What's new in Kuber 0.7.0
+## What's new in Kuber 0.7.1
+
+- **Record Expenses** on Personal Home shows how **Sarvam Dictate** turns one recording into editable drafts. The microphone responds to speech and a countdown shows the time left. Tap **Stop** to submit, or **Cancel** to discard before the 25-second limit. Review each draft before saving.
+- **Kuber Assistant** introduces **Sarvam 105B** for financial questions, **Saaras v4** for editable transcripts, **Bulbul v4 Flash** for reading replies aloud and **Mayura v1** for translation. Choosing a reply language does not itself translate a message. The translation indicator appears only during a translation request.
+- **Listen** lets you expand the speech preview before approving playback. After the audio loads, follow the waveform, seek, pause, resume or stop.
 
 Open **Kuber AI** from Personal Home to find eight destinations in one animated launcher. Six redesigned experiences give Kuber Assistant, Financial Insights, Deep Financial Analysis, Savings Coach, Savings Planner and Learn with Kuber their own screens. Smart Voice Entry and Smart Document Capture are one tap away. The launcher respects Android’s reduced motion setting.
 
-All **eleven Sarvam integrations** are included. Install the signed universal APK over v0.6.0 to keep your local ledger. Lessons play offline. Live AI features require a connection and available gateway quota.
+All **eleven Sarvam integrations** are included. Lessons play offline. Live AI features require a connection and available gateway quota.
 
 ## Why Kuber?
 
@@ -345,7 +349,7 @@ The mobile app owns the ledger, financial tools, validation and confirmation flo
 
 ## Try Kuber
 
-1. Download and install the [Kuber v0.7.0 Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.7.0/kuber-signed.apk).
+1. Install the signed APK for your test build or download the [latest published Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/kuber-signed.apk).
 2. Add a few sample expenses, a monthly budget and (optionally) an outstanding bill.
 3. Open Kuber AI from Personal Home and review the consent information before activating AI.
 4. Try **Financial Insights** with a budget or category question.
@@ -369,9 +373,9 @@ Use synthetic data for demonstrations. Do not enter real account credentials or 
 
 ## Verification
 
-The redesigned workflows and fixes were tested on a physical Android phone before release. The signed universal APK is version **0.7.0** (build **16**) and supports ARM64, ARMv7 and x86_64.
+The **0.7.1** Android test build uses version code **17**. The signed universal APK supports ARM64, ARMv7 and x86_64. Flutter tests use synthetic recordings and gateway responses. On Android, check microphone permissions, speech levels, the automatic stop, transcript editing and playback with a sample question.
 
-Automated checks covered Flutter, the gateway and eleven-language workflows. Separate live checks with synthetic data covered purchase and category discussions, spending comparisons, savings shortfalls, multi-date dictation and a two-way Savings Coach conversation.
+The previous **0.7.0** release was tested on a physical Android phone. Its live checks with synthetic data covered purchase and category discussions, spending comparisons, savings shortfalls, multi-date dictation and a two-way Savings Coach conversation.
 
 ## Project evaluation
 
@@ -443,7 +447,7 @@ For offline regression, run `flutter analyze` and `flutter test --concurrency=2`
 
 - **Track:** Save More Money — [Sarvam AI Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon)
 - **Repository:** [CodeWithAnkan/Kuber-Hackathon](https://github.com/CodeWithAnkan/Kuber-Hackathon)
-- **Android release:** [v0.7.0](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/tag/v0.7.0)
+- **Android release** · [Latest published build](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest)
 - **Update manifest:** [latest.json](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/latest.json)
 - **Gateway health:** [kuber-assistant-gateway](https://kuber-assistant-gateway.onrender.com/healthz)
 

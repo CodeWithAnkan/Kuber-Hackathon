@@ -236,7 +236,11 @@ class AssistantController extends ChangeNotifier {
     }
   }
 
+  bool _translating = false;
+  bool get translating => _translating;
+
   void _interrupt() {
+    _translating = false;
     _generation++;
     _deadline?.cancel();
     _tools?.discard();
@@ -391,6 +395,21 @@ class AssistantController extends ChangeNotifier {
     final lang = autoReply ? detectedLanguage(reviewed, language) : language;
     final code = lang.code;
     final reports = <Report>[];
+
+    Future<String> translate(String text, String source, String target) async {
+      final request = device.transport.translate(text, source, target);
+      _translating = true;
+      notifyListeners();
+      try {
+        return await request;
+      } finally {
+        if (current()) {
+          _translating = false;
+          notifyListeners();
+        }
+      }
+    }
+
     Future<bool> finish(String text) async {
       if (!current()) return false;
       _deadline?.cancel();
@@ -588,11 +607,7 @@ class AssistantController extends ChangeNotifier {
           !completed.hasMatch(reviewed) &&
           reviewed.length <= 500) {
         try {
-          final hint = await device.transport.translate(
-            reviewed,
-            'auto',
-            'en-IN',
-          );
+          final hint = await translate(reviewed, 'auto', 'en-IN');
           if (!current()) return false;
 
           if (!unsafeReply(hint) &&
@@ -658,11 +673,7 @@ class AssistantController extends ChangeNotifier {
               safeTranslation(text) &&
               text.split(' ').length > 3) {
             try {
-              final translated = await device.transport.translate(
-                text,
-                'en-IN',
-                code,
-              );
+              final translated = await translate(text, 'en-IN', code);
               if (!current()) return false;
               if (previewText(translated) == translated &&
                   !unsafeReply(translated) &&

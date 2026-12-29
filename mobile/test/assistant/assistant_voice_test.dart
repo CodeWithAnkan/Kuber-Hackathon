@@ -11,6 +11,9 @@ import 'package:kuberai_mobile/assistant/assistant_device.dart';
 import 'package:kuberai_mobile/assistant/assistant_models.dart';
 import 'package:kuberai_mobile/assistant/assistant_screen.dart';
 import 'package:kuberai_mobile/assistant/assistant_voice.dart';
+import 'package:kuberai_mobile/assistant/assistant_strings.dart';
+import 'package:kuberai_mobile/assistant/voice_dialog.dart';
+import 'package:kuberai_mobile/assistant/voice_meter.dart';
 import 'package:kuberai_mobile/carbon.dart';
 
 import 'assistant_controller_test.dart' show TestStore;
@@ -53,6 +56,13 @@ class FakeAudio implements VoiceSession {
   }
 
   @override
+  Future<void> seek(Duration at) async {
+    sought = at;
+  }
+
+  Duration? sought;
+
+  @override
   Future<void> pause() async {
     playback?.complete();
     playback = null;
@@ -66,6 +76,90 @@ class FakeAudio implements VoiceSession {
 }
 
 void main() {
+  group('Voice sessions', voiceSessionTests);
+  test('speech waveform uses signed PCM samples, ignoring the WAV header', () {
+    final bytes = wav(128);
+    expect(speechPeaks(bytes), everyElement(0));
+    bytes[45] = 128;
+    bytes[171] = 64;
+    final bins = speechPeaks(bytes);
+    expect(bins.first, 1);
+    expect(bins.last, .5);
+    expect(bins.sublist(1, 63), everyElement(0));
+  });
+
+  testWidgets(
+    'recording meter responds to real levels and releases its subscription',
+    (t) async {
+      final levels = StreamController<double>();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RecordingMeter(
+              levels: levels.stream,
+              remaining: .5,
+              color: ice,
+            ),
+          ),
+        ),
+      );
+      levels.add(.65);
+      levels.add(.12);
+      await t.pumpAndSettle();
+      final bars = t.widget<VoiceWave>(find.byType(VoiceWave).first).bars;
+      expect(bars.reversed.take(2), [.12, .65]);
+      await t.pumpWidget(const SizedBox.shrink());
+      expect(levels.hasListener, isFalse);
+      unawaited(levels.close());
+    },
+  );
+
+  testWidgets(
+    'large-text Dictate and Saaras controls and disclosures across all languages',
+    (t) async {
+      t.view.physicalSize = const Size(320, 620);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      for (final lang in AssistantLanguage.values) {
+        for (final expense in [true, null]) {
+          await t.pumpWidget(
+            MaterialApp(
+              theme: carbonTheme(),
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 620),
+                  textScaler: TextScaler.linear(1.6),
+                  disableAnimations: true,
+                ),
+                child: RecordDialog(
+                  language: lang,
+                  expense: expense,
+                  stage: VoiceStage.idle,
+                  seconds: 0,
+                  levels: null,
+                  onRecord: () {},
+                  onCancel: () {},
+                  onStop: () {},
+                ),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          final notice = find.text(
+            lang.tr(expense == null ? 'mic' : 'voiceConsent'),
+          );
+          await t.ensureVisible(notice);
+          await t.pumpAndSettle();
+          expect(find.text(lang.tr('cancel')).hitTestable(), findsOneWidget);
+          expect(find.text(lang.tr('record')).hitTestable(), findsOneWidget);
+          expect(t.takeException(), isNull);
+        }
+      }
+    },
+  );
+}
+
+void voiceSessionTests() {
   late FakeAudio audio;
   late AssistantController chat;
   late AssistantVoice voice;
@@ -255,7 +349,14 @@ void main() {
       }
 
       await tap(find.byTooltip('Voice input'));
-      await tap(find.text('Record'));
+      expect(find.widgetWithText(Dialog, 'Saaras v4'), findsOneWidget);
+      expect(find.text('00:25'), findsOneWidget);
+      expect(audio.started, 0);
+      await tester.tap(find.text('Record'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('00:21'), findsOneWidget);
       await tap(find.text('Cancel'));
       expect(recordings, isEmpty);
       await tap(find.byTooltip('Voice input'));
@@ -273,13 +374,25 @@ void main() {
       expect(turns.single['messages'].single['content'], 'চা 30');
       expect(speech, isEmpty);
       await tap(find.text('শুনুন'));
+      expect(find.widgetWithText(Dialog, 'Bulbul v4 Flash'), findsOneWidget);
       expect(speech, isEmpty);
       await tap(find.widgetWithText(FilledButton, 'শুনুন'));
       expect(speech.single['language'], 'bn-IN');
       expect(speech.single['text'], 'चाय');
+      await tap(find.text('Pause'));
+      expect(find.text('Paused'), findsOneWidget);
+      await tester.tap(find.byType(Slider));
+      await tester.pumpAndSettle();
+      expect(audio.sought, const Duration(milliseconds: 1500));
+      await tap(find.text('Resume'));
+      expect(speech, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pumpAndSettle();
       expect(audio.closed, 3);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpWidget(const SizedBox.shrink());
     },

@@ -7,6 +7,7 @@ import 'assistant_device.dart';
 import 'assistant_models.dart';
 import 'assistant_strings.dart';
 import 'assistant_voice.dart';
+import 'voice_dialog.dart';
 import 'dictation.dart';
 
 /// Opens from Personal Home or a blank form. Restoring opt-in is local and
@@ -45,6 +46,8 @@ class _RecordDialogState extends State<_RecordDialog>
   late final device = widget.entry.device(widget.entry.config);
   VoiceSession? session;
   Timer? timer;
+  int seconds = 0;
+  Stream<double>? levels;
   VoiceStage stage = VoiceStage.idle;
   bool cancelled = false;
   String? error;
@@ -129,8 +132,16 @@ class _RecordDialogState extends State<_RecordDialog>
           fail(l.tr('clipError'));
       });
       if (cancelled) return;
+      levels = mic.levels;
+      seconds = 0;
       setState(() => stage = VoiceStage.recording);
-      timer = Timer(const Duration(seconds: 25), stop);
+      timer = Timer.periodic(const Duration(seconds: 1), (tick) {
+        if (tick.tick >= recordingLimit) {
+          unawaited(stop());
+        } else {
+          setState(() => seconds = tick.tick);
+        }
+      });
     } catch (_) {
       fail(l.tr('clipError'));
     }
@@ -172,34 +183,16 @@ class _RecordDialogState extends State<_RecordDialog>
     onPopInvokedWithResult: (didPop, _) {
       if (didPop) cancel();
     },
-    child: AlertDialog(
-      scrollable: true,
-      title: Text(l.tr('voiceEntry')),
-      content: Semantics(
-        liveRegion: true,
-        child: Text(
-          [
-            l.label,
-            if (error != null) error!,
-            if (stage == VoiceStage.idle && widget.expense) l.tr('voiceHint'),
-            if (stage == VoiceStage.idle && !widget.expense)
-              [l.tr('merchant'), l.tr('value'), l.tr('due')].join(' · '),
-            l.tr(switch (stage) {
-              VoiceStage.idle => 'voiceConsent',
-              VoiceStage.recording => 'hearing',
-              VoiceStage.transcribing => 'transcribe',
-              _ => 'working',
-            }),
-          ].join('\n\n'),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => finish(), child: Text(l.tr('cancel'))),
-        if (stage == VoiceStage.idle)
-          FilledButton(onPressed: record, child: Text(l.tr('record'))),
-        if (stage == VoiceStage.recording)
-          FilledButton(onPressed: stop, child: Text(l.tr('stop'))),
-      ],
+    child: RecordDialog(
+      language: l,
+      expense: widget.expense,
+      stage: stage,
+      seconds: seconds,
+      levels: levels,
+      error: error,
+      onRecord: record,
+      onStop: stop,
+      onCancel: finish,
     ),
   );
 }

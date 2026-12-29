@@ -13,6 +13,8 @@ import 'assistant_config.dart';
 import 'assistant_controller.dart';
 import 'assistant_models.dart';
 
+const recordingLimit = 25;
+
 enum VoiceStage {
   idle,
   permission,
@@ -33,6 +35,7 @@ abstract interface class VoiceSession {
   Stream<Duration> get position;
   Future<void> play();
   Future<void> pause();
+  Future<void> seek(Duration at);
   Future<void> close();
 }
 
@@ -145,6 +148,8 @@ class DeviceVoiceSession implements VoiceSession {
   Future<void> play() => _player!.play();
   @override
   Future<void> pause() => _player!.pause();
+  @override
+  Future<void> seek(Duration at) => _player!.seek(at);
 
   Future<void> _delete() async {
     final file = _file;
@@ -172,6 +177,33 @@ class DeviceVoiceSession implements VoiceSession {
   }
 }
 
+/// The gateway validates 16-bit PCM. Skip optional WAV chunks, then sample
+/// a bounded number of points per bar, even for a long reply.
+List<double> speechPeaks(Uint8List wav) {
+  final data = ByteData.sublistView(wav);
+  for (int offset = 12; offset + 8 <= wav.length;) {
+    final length = data.getUint32(offset + 4, Endian.little);
+    final start = offset + 8;
+    if (start + length > wav.length) break;
+    if (String.fromCharCodes(wav, offset, offset + 4) == 'data') {
+      const count = 64;
+      final samples = length ~/ 2;
+      final step = 1 + samples ~/ (count * 512);
+      return List.generate(count, (i) {
+        final end = (i + 1) * samples ~/ count;
+        var peak = 0;
+        for (int j = i * samples ~/ count; j < end; j += step) {
+          final value = data.getInt16(start + 2 * j, Endian.little).abs();
+          if (value > peak) peak = value;
+        }
+        return peak / 32768;
+      });
+    }
+    offset = start + length + length % 2;
+  }
+  return const [];
+}
+
 class AssistantVoice extends ChangeNotifier {
   AssistantVoice(this.chat, {this.create = DeviceVoiceSession.new});
   final AssistantController chat;
@@ -181,9 +213,8 @@ class AssistantVoice extends ChangeNotifier {
   int seconds = 0;
   Duration duration = Duration.zero;
   Stream<Duration>? positions;
+  List<double> peaks = const [];
   Stream<double>? levels;
-  String? speaking;
-  AssistantLanguage? playbackLanguage;
   String? error;
   VoiceStage stage = VoiceStage.idle;
   bool get busy => stage != VoiceStage.idle;
@@ -232,7 +263,7 @@ class AssistantVoice extends ChangeNotifier {
       _show(VoiceStage.recording);
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
         seconds = timer.tick;
-        if (seconds >= 25) {
+        if (seconds >= recordingLimit) {
           unawaited(transcribe());
         } else {
           notifyListeners();
@@ -282,8 +313,6 @@ class AssistantVoice extends ChangeNotifier {
     error = null;
     final session = _session = create();
     final language = code ?? chat.language.code;
-    speaking = text;
-    playbackLanguage = AssistantLanguage.fromCode(language);
     _show(VoiceStage.synthesizing);
     try {
       final cached = _cached;
@@ -295,6 +324,7 @@ class AssistantVoice extends ChangeNotifier {
       _cached = (text: text, language: language, audio: audio);
       final length = await session.load(audio, () => _playbackError(session));
       if (session != _session) return;
+      peaks = speechPeaks(audio.wav);
       duration = length ?? Duration.zero;
       positions = session.position;
       await _play(session);
@@ -322,6 +352,18 @@ class AssistantVoice extends ChangeNotifier {
     try {
       await session.play();
       if (_session == session && stage == VoiceStage.playing) await _finish();
+    } catch (_) {
+      _playbackError(session);
+    }
+  }
+
+  Future<void> seek(double fraction) async {
+    final session = _session;
+    if (session == null ||
+        (stage != VoiceStage.playing && stage != VoiceStage.paused))
+      return;
+    try {
+      await session.seek(duration * fraction.clamp(0.0, 1.0));
     } catch (_) {
       _playbackError(session);
     }
@@ -355,8 +397,8 @@ class AssistantVoice extends ChangeNotifier {
     _timer?.cancel();
     levels = null;
     positions = null;
-    speaking = null;
-    playbackLanguage = null;
+    peaks = const [];
+    duration = Duration.zero;
     _show(VoiceStage.stopping);
     try {
       await session?.close();

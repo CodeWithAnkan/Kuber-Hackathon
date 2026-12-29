@@ -1,5 +1,6 @@
 import 'ai_theme.dart';
 import 'ai_motion.dart';
+import 'sarvam_models.dart';
 import 'assistant_strings.dart';
 import 'assistant_config.dart';
 
@@ -202,7 +203,7 @@ class _AssistantOnboardingState extends State<AssistantOnboarding> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      const ExcludeSemantics(child: AiOrb(size: 168)),
+                      SarvamModels(lang),
                       const SizedBox(height: 26),
                       if (!english) ...[
                         Text(

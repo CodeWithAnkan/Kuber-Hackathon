@@ -7,7 +7,7 @@ import 'member_words.dart';
 import 'ai_motion.dart';
 
 enum AiService {
-  assistant('Sarvam 105B', Icons.auto_awesome, 0xff50baff, 0xff9766ff),
+  assistant('Sarvam 105B', Icons.forum_outlined, 0xff9dcbb6, 0xffdebb7e),
   prism('Sarvam Prism', Icons.insights, 0xff34d399, 0xff2dd4bf),
   analysis(
     'Sarvam Token Factory',
@@ -28,7 +28,7 @@ enum AiService {
     0xfffbbf24,
     0xfffb811c,
   ),
-  voice('Sarvam Dictate', Icons.mic_none, 0xff2dd4bf, 0xff28bfb5),
+  voice('Sarvam Dictate', Icons.mic_none, 0xffe4ac87, 0xffd6bc87),
   document(
     'Sarvam Document AI',
     Icons.document_scanner_outlined,

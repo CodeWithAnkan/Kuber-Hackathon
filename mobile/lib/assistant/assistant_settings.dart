@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../carbon.dart';
 import 'assistant_config.dart';
+import 'sarvam_models.dart';
 import 'assistant_controller.dart';
 
 class LanguagePicker extends StatelessWidget {
@@ -70,6 +71,8 @@ class AssistantSettings extends StatelessWidget {
               title: Text(controller.language.tr('auto')),
             ),
             LanguagePicker(controller),
+            const SizedBox(height: 12),
+            MayuraNote(controller.language),
             ExpansionTile(
               title: Text(controller.language.tr('save')),
               children: [
@@ -96,7 +99,7 @@ class AssistantSettings extends StatelessWidget {
             Text(
               controller.language != AssistantLanguage.english
                   ? controller.language.tr('speak')
-                  : 'Tap Listen on a reply to share it with Bulbul for playback.',
+                  : 'Tap Listen on a reply to share it with Bulbul v4 Flash for playback.',
               style: caption,
             ),
           ],

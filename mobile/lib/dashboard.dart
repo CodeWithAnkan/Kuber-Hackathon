@@ -1,4 +1,5 @@
 import 'assistant/assistant_strings.dart';
+import 'assistant/voice_meter.dart';
 import 'assistant/personal_language.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -241,11 +242,58 @@ class _DashboardState extends State<Dashboard>
         ),
         if (widget.recordExpenses != null) ...[
           const SizedBox(height: 12),
-          FilledButton.icon(
+          FilledButton(
             onPressed: widget.recordExpenses,
-            icon: const Icon(Icons.mic),
-            label: Text(context.personal.tr('recordExpenses')),
-          ),
+            style: FilledButton.styleFrom(
+              backgroundColor: ice,
+              foregroundColor: coal,
+              padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+            child: Row(
+              children: [
+                const CircleAvatar(
+                  radius: 20,
+                  backgroundColor: coal,
+                  child: Icon(Icons.mic_none_rounded, size: 23, color: ice),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.personal.tr('recordExpenses'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const Text(
+                        'Sarvam Dictate',
+                        style: TextStyle(
+                          color: Color(0xff525961),
+                          fontWeight: FontWeight.w500,
+                          fontSize: 12,
+                          letterSpacing: .2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (MediaQuery.sizeOf(context).width >= 350 &&
+                    MediaQuery.textScalerOf(context).scale(16) <= 19)
+                  const SizedBox(
+                    width: 54,
+                    child: VoiceWave(color: Color(0xff626974), height: 29),
+                  ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right, size: 19),
+              ],
+            ),
+          ).withPress(),
         ],
         const SizedBox(height: 24),
         HomeFilterBar(

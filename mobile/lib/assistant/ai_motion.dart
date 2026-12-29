@@ -58,9 +58,10 @@ class _AiMotionState extends State<AiMotion>
     child: Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(
-          child: CustomPaint(painter: _Aurora(widget.service, clock)),
-        ),
+        if (widget.service != AiService.assistant)
+          RepaintBoundary(
+            child: CustomPaint(painter: _Aurora(widget.service, clock)),
+          ),
         widget.child,
       ],
     ),
@@ -117,29 +118,6 @@ class _Aurora extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     switch (service) {
-      case AiService.assistant:
-        for (int i = 0; i < 4; i++) {
-          final y = h * (.21 + i * .015);
-          final path = Path()
-            ..moveTo(0, y)
-            ..cubicTo(
-              w * .38,
-              y + 85 * math.sin(a + i * .5),
-              w * .62,
-              y - 94 * math.cos(a + i * .4),
-              w,
-              y - 24,
-            );
-          canvas.drawPath(
-            path,
-            stroke..color = service.accent.withValues(alpha: .075),
-          );
-          final m = path.computeMetrics().first;
-          final p = m
-              .getTangentForOffset(m.length * ((time.value + i * .25) % 1))!
-              .position;
-          haze(p, 9, service.accent, .25);
-        }
       case AiService.prism:
         final apex = Offset(w * (.63 + .1 * math.sin(a)), h * .29);
         canvas.drawLine(
