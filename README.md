@@ -22,7 +22,7 @@ Kuber turns everyday financial records into practical, understandable actions. A
 Built for the **Save More Money** track of the [Sarvam AI Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
 <p align="center">
-  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/kuber-signed.apk"><strong>⬇ Download the latest published Android APK</strong></a>
+  <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest/download/kuber-signed-v0.7.1.apk"><strong>⬇ Download the latest published Android APK</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/latest">Release notes</a>
   &nbsp;·&nbsp;
