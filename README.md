@@ -350,7 +350,7 @@ The mobile app owns the ledger, financial tools, validation and confirmation flo
 ## Try Kuber
 
 1. Install the signed APK for your test build or download the [latest published Android APK](https://github.com/CodeWithAnkan/Kuber-Hackathon/releases/download/v0.7.1/kuber-signed-v0.7.1.apk).
-2. Add a few sample expenses, a monthly budget and (optionally) an outstanding bill.
+2. Add a few sample expenses, a monthly budget and (optionally) an outstanding bill. You can try this sample [ledger](https://drive.google.com/file/d/18NPXeyuUUn75QKAPSu-p6Pby-uNg2_6v/view?usp=sharing). Open Kuber → Settings → Choose backup → Select this saved file.
 3. Open Kuber AI from Personal Home and review the consent information before activating AI.
 4. Try **Financial Insights** with a budget or category question.
 5. Try **Smart Voice Entry** and describe two purchases on different dates.
